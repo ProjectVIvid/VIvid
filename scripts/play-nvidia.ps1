@@ -253,7 +253,14 @@ if ($ramGb -gt 0 -and $ramGb -le 16.5) {
 #   process-memory census;
 # - ray tracing left off (unset: off): RDNA2 traces slowly and the title's structure builder is untested on AMD.
 #   -More @{VICTORY_BVH_BUILDER='1'} tries it.
-$radeon = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'Radeon' }).Count -gt 0
+# The Radeon has to be the card the game runs on: not when an NVIDIA card is in the PC too, and not a processor's
+# built-in graphics ("AMD Radeon(TM) Graphics", "Radeon Vega 8 Graphics"), which Windows lists beside the real
+# card once its driver is in. (2026-12-10: a Ryzen 7 7700's built-in graphics gave an RTX 3060 this profile,
+# and the run ended in a device removal.)
+$adapters = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name)" })
+$nvidiaCard = @($adapters | Where-Object { $_ -match 'NVIDIA' }).Count -gt 0
+$radeonCard = @($adapters | Where-Object { $_ -match 'Radeon' -and $_ -notmatch 'Radeon(\(TM\))? Graphics$|Vega \d+ Graphics' }).Count -gt 0
+$radeon = $radeonCard -and -not $nvidiaCard
 if ($radeon -and $ramGb -ge 24) {
     Write-Host 'Radeon with 24 GB of RAM or more: the AMD profile (no DLSS; the title''s own FidelityFX upscales).'
     # DLSS is NVIDIA's: not asked for on a Radeon unless -Dlss is given (the F1 menu's saved choice included).
