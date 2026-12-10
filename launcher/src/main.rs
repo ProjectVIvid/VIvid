@@ -309,6 +309,10 @@ struct App {
     fetch: setup::SharedFetch,
     /// the first-run setup is shown
     setup: bool,
+    /// the sidebar folded to a strip of icons
+    collapsed: bool,
+    /// the game's small logo for the library, only once its folder is picked
+    game_icon: Option<TextureHandle>,
 }
 
 impl App {
@@ -374,6 +378,8 @@ impl App {
             sys: setup::detect_in_background(cc.egui_ctx.clone()),
             fetch: Default::default(),
             setup,
+            collapsed: std::env::var_os("LAUNCHER_COLLAPSED").is_some(),
+            game_icon: None,
         };
         app.load_art(&cc.egui_ctx);
         app
@@ -383,6 +389,11 @@ impl App {
     fn load_art(&mut self, ctx: &egui::Context) {
         let dir = PathBuf::from(&self.cfg.game_dir);
         self.title = game_title(&dir);
+        self.game_icon = if self.title.is_some() {
+            std::fs::read(dir.join("xbs_logo_150.png")).ok().and_then(|b| crisp(ctx, "gameicon", &b, 26.0, false))
+        } else {
+            None
+        };
         // the art is only ~600 px wide, so it is enlarged once with Lanczos
         self.background = if self.title.is_some() {
             std::fs::read(dir.join("xbs_splash.png")).ok().and_then(|b| crisp(ctx, "background", &b, 1600.0 / ctx.pixels_per_point(), false))
@@ -868,9 +879,9 @@ impl App {
 
 impl App {
     /// The first-run setup: the game folder, what this PC has (and what it lacks), and the files it needs.
-    fn setup_page(&mut self, ui: &mut egui::Ui, w: f32, h: f32) {
+    fn setup_page(&mut self, ui: &mut egui::Ui, side: f32, w: f32, h: f32) {
         let ctx = ui.ctx().clone();
-        let x0 = 56.0;
+        let x0 = side + 56.0;
         let x1 = w - 56.0;
         let ink = Color32::from_rgb(236, 232, 240);
         let dim = Color32::from_rgb(160, 156, 170);
@@ -1000,9 +1011,9 @@ impl App {
     }
 
     /// The game page: the art, PLAY with the profile menu beside it, and short notes.
-    fn play_page(&mut self, ui: &mut egui::Ui, h: f32) {
+    fn play_page(&mut self, ui: &mut egui::Ui, side: f32, h: f32) {
         let ctx = ui.ctx().clone();
-        let x = 46.0;
+        let x = side + 46.0;
         let by = (h - 128.0).max(285.0);
         if self.background.is_none() {
             // without the game's art: its name in large letters, or VIvid's
@@ -1107,13 +1118,19 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let full = ui.max_rect();
         let (w, h) = (full.width(), full.height());
+        // the sidebar folds to a strip of icons (animated)
+        let t = ui.ctx().animate_bool_with_time(egui::Id::new("collapse"), self.collapsed, 0.18);
+        let side = 222.0 + (90.0 - 222.0) * t;
+        let narrow = t > 0.5;
+        let art = egui::Rect::from_min_max(egui::pos2(full.min.x + side, full.min.y), full.max);
 
         // ---- backdrop: the game's art once its folder is picked, else VIvid's own ----
-        ui.painter().rect_filled(full, 0.0, Color32::from_rgb(13, 11, 19));
+        ui.painter().rect_filled(full, 0.0, Color32::BLACK);
+        ui.painter().rect_filled(art, 0.0, Color32::from_rgb(13, 11, 19));
         match (&self.background, self.setup) {
             (Some(bg), false) => {
                 let ts = bg.size_vec2();
-                let (pa, ta) = (full.width() / full.height(), ts.x / ts.y);
+                let (pa, ta) = (art.width() / art.height(), ts.x / ts.y);
                 let uv = if ta > pa {
                     let k = pa / ta;
                     egui::Rect::from_min_max(egui::pos2(0.5 - k / 2.0, 0.0), egui::pos2(0.5 + k / 2.0, 1.0))
@@ -1121,43 +1138,97 @@ impl eframe::App for App {
                     let k = ta / pa;
                     egui::Rect::from_min_max(egui::pos2(0.0, 0.5 - k / 2.0), egui::pos2(1.0, 0.5 + k / 2.0))
                 };
-                ui.painter().image(bg.id(), full, uv, Color32::WHITE);
+                ui.painter().image(bg.id(), art, uv, Color32::WHITE);
                 if self.tab == Tab::Play {
                     // darker where text sits: toward the bottom, the left, and under the tabs
-                    shade(ui.painter(), egui::Rect::from_min_max(egui::pos2(full.min.x, full.max.y - 300.0), full.max), Fade::Up, 235);
-                    shade(ui.painter(), egui::Rect::from_min_max(full.min, egui::pos2((full.min.x + 560.0).min(full.max.x), full.max.y)), Fade::Right, 150);
-                    shade(ui.painter(), egui::Rect::from_min_max(full.min, egui::pos2(full.max.x, full.min.y + 110.0)), Fade::Down, 170);
+                    shade(ui.painter(), egui::Rect::from_min_max(egui::pos2(art.min.x, art.max.y - 300.0), art.max), Fade::Up, 235);
+                    shade(ui.painter(), egui::Rect::from_min_max(art.min, egui::pos2((art.min.x + 520.0).min(art.max.x), art.max.y)), Fade::Right, 150);
+                    shade(ui.painter(), egui::Rect::from_min_max(art.min, egui::pos2(art.max.x, art.min.y + 110.0)), Fade::Down, 170);
                 }
             }
             _ => {
                 // a violet glow from the top and the mark, large and faint, on the right
                 let mut m = egui::Mesh::default();
                 let (top, bot) = (Color32::from_rgb(34, 26, 52), Color32::from_rgb(13, 11, 19));
-                m.colored_vertex(full.left_top(), top);
-                m.colored_vertex(full.right_top(), top);
-                m.colored_vertex(full.right_bottom(), bot);
-                m.colored_vertex(full.left_bottom(), bot);
+                m.colored_vertex(art.left_top(), top);
+                m.colored_vertex(art.right_top(), top);
+                m.colored_vertex(art.right_bottom(), bot);
+                m.colored_vertex(art.left_bottom(), bot);
                 m.add_triangle(0, 1, 2);
                 m.add_triangle(0, 2, 3);
                 ui.painter().add(egui::Shape::mesh(m));
-                let side = h * 0.85;
-                let r = egui::Rect::from_center_size(egui::pos2(w * 0.74, h * 0.54), Vec2::splat(side));
+                let big = h * 0.85;
+                let r = egui::Rect::from_center_size(egui::pos2(art.min.x + art.width() * 0.68, h * 0.54), Vec2::splat(big));
                 ui.painter().image(self.mark.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::from_white_alpha(if self.setup { 10 } else { 22 }));
             }
         }
         let dim = ui.ctx().animate_bool_with_time(egui::Id::new("dim-art"), self.tab != Tab::Play && !self.setup, 0.2);
         if dim > 0.0 {
-            ui.painter().rect_filled(full, 0.0, Color32::from_black_alpha((215.0 * dim) as u8));
+            ui.painter().rect_filled(art, 0.0, Color32::from_black_alpha((215.0 * dim) as u8));
         }
 
-        // ---- top bar: VIvid at the left, the tabs and the window buttons at the right ----
-        let mr = egui::Rect::from_min_size(egui::pos2(26.0, 20.0), Vec2::splat(28.0));
+        // ---- sidebar: VIvid at the top, the library (one game) under it, the fold button at the bottom ----
+        let markw = 28.0;
+        let mx = if narrow { side / 2.0 - markw / 2.0 } else { 28.0 };
+        let mr = egui::Rect::from_min_size(egui::pos2(mx, 22.0), Vec2::splat(markw));
         ui.painter().image(self.mark.id(), mr, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
-        ui.painter().text(egui::pos2(62.0, 34.0), egui::Align2::LEFT_CENTER, "VIvid", bold(17.0), Color32::WHITE);
-        if let (Some(t), false) = (&self.title, self.setup) {
-            let vw = ui.painter().layout_no_wrap("VIvid".into(), bold(17.0), Color32::WHITE).size().x;
-            ui.painter().text(egui::pos2(62.0 + vw + 10.0, 35.0), egui::Align2::LEFT_CENTER, format!("·  {t}"), FontId::proportional(12.0), Color32::from_rgb(200, 196, 206));
+        if !narrow {
+            ui.painter().text(egui::pos2(64.0, 36.0), egui::Align2::LEFT_CENTER, "VIvid", bold(17.0), Color32::WHITE);
+            ui.painter().text(egui::pos2(31.0, 129.0), egui::Align2::LEFT_CENTER, "My library", bold(11.5), Color32::WHITE);
         }
+        let cy = 163.0;
+        let have_game = self.title.is_some();
+        let on = !self.setup && self.tab == Tab::Play;
+        ui.painter().rect_filled(egui::Rect::from_min_size(egui::pos2(0.0, cy - 12.0), Vec2::new(3.0, 24.0)), 0.0, if on { ORANGE } else { Color32::from_rgb(70, 66, 80) });
+        let ix = if narrow { side / 2.0 } else { 42.0 };
+        match &self.game_icon {
+            Some(tx) => {
+                let sz = tx.size_vec2();
+                let r = egui::Rect::from_center_size(egui::pos2(ix, cy), Vec2::new(26.0, 26.0 * sz.y / sz.x));
+                ui.painter().image(tx.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+            }
+            None => {
+                // no game yet: a dashed slot with a plus
+                let r = egui::Rect::from_center_size(egui::pos2(ix, cy), Vec2::splat(24.0));
+                ui.painter().rect_stroke(r, CornerRadius::same(5), Stroke::new(1.2, Color32::from_rgb(150, 146, 160)), egui::StrokeKind::Inside);
+                ui.painter().line_segment([r.center() - Vec2::new(5.0, 0.0), r.center() + Vec2::new(5.0, 0.0)], Stroke::new(1.4, Color32::from_rgb(200, 196, 208)));
+                ui.painter().line_segment([r.center() - Vec2::new(0.0, 5.0), r.center() + Vec2::new(0.0, 5.0)], Stroke::new(1.4, Color32::from_rgb(200, 196, 208)));
+            }
+        }
+        if !narrow {
+            let name = self.title.clone().unwrap_or_else(|| "Add your game".into());
+            let col = if on || !have_game { Color32::WHITE } else { Color32::from_rgb(170, 170, 176) };
+            let g = ui.painter().layout(name, FontId::proportional(10.5), col, side - 86.0);
+            let gh = g.size().y;
+            ui.painter().galley(egui::pos2(70.0, cy - gh / 2.0), g, col);
+        }
+        let hit = egui::Rect::from_min_size(egui::pos2(0.0, cy - 20.0), Vec2::new(side, 40.0));
+        if ui.interact(hit, egui::Id::new("game-row"), egui::Sense::click()).clicked() {
+            if have_game {
+                self.setup = false;
+                self.tab = Tab::Play;
+            } else {
+                self.setup = true;
+            }
+            self.menu = false;
+        }
+        // the fold button: a panel with a divider and an arrow that points the way it will go
+        let fx = if narrow { side / 2.0 - 12.0 } else { 31.0 };
+        let ic = egui::Rect::from_min_size(egui::pos2(fx, h - 50.0), Vec2::new(24.0, 20.0));
+        let fold = ui.interact(ic.expand(8.0), egui::Id::new("fold"), egui::Sense::click());
+        if fold.clicked() {
+            self.collapsed = !self.collapsed;
+            self.menu = false;
+        }
+        let gc = if fold.hovered() { Color32::WHITE } else { Color32::from_rgb(205, 205, 210) };
+        let grey = Stroke::new(1.3, gc);
+        ui.painter().rect_stroke(ic, CornerRadius::same(2), grey, egui::StrokeKind::Inside);
+        ui.painter().line_segment([egui::pos2(ic.min.x + 8.0, ic.min.y), egui::pos2(ic.min.x + 8.0, ic.max.y)], grey);
+        let (tip, back) = if self.collapsed { (15.0, 12.0) } else { (12.0, 15.0) };
+        ui.painter().line_segment([egui::pos2(ic.min.x + back, ic.min.y + 6.0), egui::pos2(ic.min.x + tip, ic.center().y)], grey);
+        ui.painter().line_segment([egui::pos2(ic.min.x + tip, ic.center().y), egui::pos2(ic.min.x + back, ic.max.y - 6.0)], grey);
+
+        // ---- top bar: the tabs and the window buttons at the right ----
         if !self.setup {
             let tabs = [(Tab::Play, "PLAY", w - 330.0), (Tab::Updates, "UPDATES", w - 237.0), (Tab::Settings, "SETTINGS", w - 128.0)];
             let target = tabs.iter().find(|t| t.0 == self.tab).map_or(0.0, |t| t.2);
@@ -1184,19 +1255,19 @@ impl eframe::App for App {
 
         // ---- content ----
         if self.setup {
-            self.setup_page(ui, w, h);
+            self.setup_page(ui, side, w, h);
         } else {
             match self.tab {
-                Tab::Play => self.play_page(ui, h),
-                Tab::Updates => update_log(ui, egui::Rect::from_min_max(egui::pos2(46.0, 100.0), egui::pos2(w - 40.0, h - 44.0))),
-                Tab::Settings => self.settings_content(ui, full, 0.0),
+                Tab::Play => self.play_page(ui, side, h),
+                Tab::Updates => update_log(ui, egui::Rect::from_min_max(egui::pos2(side + 46.0, 100.0), egui::pos2(w - 40.0, h - 44.0))),
+                Tab::Settings => self.settings_content(ui, full, side),
             }
         }
         if !self.status.is_empty() {
             let sg = ui.painter().layout_no_wrap(self.status.clone(), FontId::proportional(11.5), Color32::WHITE);
-            let sr = egui::Rect::from_min_size(egui::pos2(46.0, h - 22.0 - sg.size().y / 2.0), sg.size()).expand2(Vec2::new(7.0, 4.0));
+            let sr = egui::Rect::from_min_size(egui::pos2(side + 46.0, h - 22.0 - sg.size().y / 2.0), sg.size()).expand2(Vec2::new(7.0, 4.0));
             ui.painter().rect_filled(sr, CornerRadius::same(5), Color32::from_black_alpha(225));
-            ui.painter().text(egui::pos2(46.0, h - 22.0), egui::Align2::LEFT_CENTER, &self.status, FontId::proportional(11.5), Color32::from_rgb(240, 235, 230));
+            ui.painter().text(egui::pos2(side + 46.0, h - 22.0), egui::Align2::LEFT_CENTER, &self.status, FontId::proportional(11.5), Color32::from_rgb(240, 235, 230));
         }
     }
 }
