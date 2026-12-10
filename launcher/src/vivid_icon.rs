@@ -19,6 +19,16 @@ const BARS: [[(f32, f32); 4]; 3] = [
 
 /// The mark as RGBA (not premultiplied), `size` x `size`, antialiased by sampling each pixel 4 x 4 times.
 pub fn rgba(size: u32) -> Vec<u8> {
+    draw(size, true)
+}
+
+/// The bars alone, on nothing: for the launcher's own screens, where the tile would be a box on the dark.
+#[allow(dead_code)]
+pub fn bars(size: u32) -> Vec<u8> {
+    draw(size, false)
+}
+
+fn draw(size: u32, tile: bool) -> Vec<u8> {
     let k = 256.0 / size as f32;
     let mut out = vec![0u8; (size * size * 4) as usize];
     const N: u32 = 4;
@@ -36,8 +46,10 @@ pub fn rgba(size: u32) -> Vec<u8> {
                     }
                     let c = if BARS.iter().any(|b| in_quad(px, py, b)) {
                         mix(TOP, BOTTOM, ((py - 48.0) / 176.0).clamp(0.0, 1.0))
-                    } else {
+                    } else if tile {
                         TILE
+                    } else {
+                        continue;
                     };
                     sum[0] += c[0];
                     sum[1] += c[1];

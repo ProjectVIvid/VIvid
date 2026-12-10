@@ -323,7 +323,7 @@ impl App {
             .unwrap_or_else(|| PathBuf::from(r"E:\XCL\launcher"));
         let home = PathBuf::from(r"E:\XCL\launcher");
         let ctx = &cc.egui_ctx;
-        let mark = ctx.load_texture("vivid-mark", egui::ColorImage::from_rgba_unmultiplied([160, 160], &vivid_icon::rgba(160)), egui::TextureOptions::LINEAR);
+        let mark = ctx.load_texture("vivid-mark", egui::ColorImage::from_rgba_unmultiplied([160, 160], &vivid_icon::bars(160)), egui::TextureOptions::LINEAR);
         let profiles = if exe_dir.join("profiles.txt").exists() { load_profiles(&exe_dir) } else { load_profiles(&home) };
         let mut fonts = egui::FontDefinitions::default();
         for (key, file) in [("arial", "arial.ttf"), ("arialbd", "arialbd.ttf")] {
@@ -1046,11 +1046,9 @@ impl App {
             self.menu = !self.menu;
         }
         self.opener = [kb, egui::Rect::NOTHING];
-        // the chosen profile and this PC, small, under the buttons
-        let pname = &self.profiles[self.chosen].name;
-        let pl = if pname.chars().count() > 64 { format!("{}…", pname.chars().take(63).collect::<String>()) } else { pname.clone() };
+        // this PC, small, under the buttons (the settings in use are in the three-dot menu)
         let sys = self.sys.lock().unwrap().clone();
-        let mut lines = vec![pl];
+        let mut lines = Vec::new();
         if let Some(s) = &sys {
             lines.push(s.summary());
         }
