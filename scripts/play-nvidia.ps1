@@ -75,7 +75,7 @@ param(
     # needs it, a freeze of 0.5 to 5 s (2026-12-01, RTX 5060 Ti). Optional: hours of CPU and GBs of driver cache.
     [switch]$WarmAll,
     # With -Preload: every known pipeline, not only those earlier runs drew (`victory preload --all`): the first
-    # time about an hour, then only what is new. Play-VIctory.cmd passes it.
+    # time about an hour, then only what is new. Play-VIvid.cmd passes it.
     [switch]$PreloadAll,
     # What the F1 menu saved (victory-settings.txt) is left out: this call's options stand. For runs
     # that are compared with each other: a saved DLSS mode went over "-Dlss off" otherwise.
@@ -119,7 +119,7 @@ if ($menu.Contains('VICTORY_MENU_FRAMEGEN')) {
 }
 if ($menu['VICTORY_MENU_FG_TYPE'] -in 'auto', 'dlss', 'fsr', 'fsr4') { $FgType = $menu['VICTORY_MENU_FG_TYPE'] }
 # F1's FORCE 3X ON RTX 40: MFG Unlocker (github.com/dashdogy/MFG-Unlocker, someone else's MIT mod, fetched and
-# checked by scripts\get-mfg-unlocker.ps1) loaded by victory.exe, and 3x where frame generation is on at 2x. The
+# checked by scripts\get-mfg-unlocker.ps1) loaded by vivid.exe, and 3x where frame generation is on at 2x. The
 # layer keeps 2x if the card still reports one generated frame at most.
 if ($menu.Contains('VICTORY_FORCE_MFG_RTX40')) { $ForceMfg = $menu['VICTORY_FORCE_MFG_RTX40'] -eq '1' }
 if ($ForceMfg -and $timesWanted -eq 2) { $timesWanted = 3 }
@@ -380,9 +380,9 @@ if (-not $SeriesS) {
     if ($Res -eq '1440') { $settings.VICTORY_NATIVE_1440P = '1' }
     elseif ($Res -eq '1080to1440') { $settings.VICTORY_RENDER_1080P = '1' }
 }
-# Where victory.exe keeps NVIDIA's and AMD's files (its get-dlss and get-fsr, and its first start): VICTORY_HOME,
-# else %LOCALAPPDATA%\victory. Looked in after this repository's own folders, as victory.exe looks there before
-# its own: without it, a PC set up with victory.exe ran this launcher without DLSS and said so only in this
+# Where vivid.exe keeps NVIDIA's and AMD's files (its get-dlss and get-fsr, and its first start): VICTORY_HOME,
+# else %LOCALAPPDATA%\victory. Looked in after this repository's own folders, as vivid.exe looks there before
+# its own: without it, a PC set up with vivid.exe ran this launcher without DLSS and said so only in this
 # window (an RTX 5070 Ti, 2026-11-28: six measured runs with the title's own upscaling instead of DLSS Quality).
 $victoryHome = if ($env:VICTORY_HOME) { $env:VICTORY_HOME } else { Join-Path $env:LOCALAPPDATA 'victory' }
 # The game window's and taskbar's icon: the game's logo made for this PC (VIctoryData\branding\game.ico, from
@@ -390,7 +390,7 @@ $victoryHome = if ($env:VICTORY_HOME) { $env:VICTORY_HOME } else { Join-Path $en
 $brandIcon = Join-Path $victoryHome 'branding\game.ico'
 if (-not $settings.ContainsKey('VICTORY_ICON') -and (Test-Path -LiteralPath $brandIcon)) { $settings.VICTORY_ICON = $brandIcon }
 if ($Dlss -ne 'off' -and $FgType -ne 'fsr4') {
-    # NVIDIA's files: where VICTORY_STREAMLINE_DIR says, else where Get-NVIDIA-DLSS.cmd puts them, else victory.exe's.
+    # NVIDIA's files: where VICTORY_STREAMLINE_DIR says, else where Get-NVIDIA-DLSS.cmd puts them, else vivid.exe's.
     $sl = if ($env:VICTORY_STREAMLINE_DIR) { $env:VICTORY_STREAMLINE_DIR } else {
         @((Join-Path $repo 'nvidia-sdk\Streamline\bin\x64'), (Join-Path $victoryHome 'nvidia-sdk\Streamline\bin\x64')) |
             Where-Object { Test-Path (Join-Path $_ 'sl.interposer.dll') } | Select-Object -First 1
@@ -415,7 +415,7 @@ if ($Dlss -ne 'off' -and $FgType -ne 'fsr4') {
         Write-Host "repository folder fetches them from NVIDIA once (about 70 MB); VICTORY_STREAMLINE_DIR names another folder."
     }
 }
-# AMD's FidelityFX DLLs: where VICTORY_FIDELITYFX_DIR says, else where Get-AMD-FSR.cmd puts them, else victory.exe's.
+# AMD's FidelityFX DLLs: where VICTORY_FIDELITYFX_DIR says, else where Get-AMD-FSR.cmd puts them, else vivid.exe's.
 $fx = if ($env:VICTORY_FIDELITYFX_DIR) { $env:VICTORY_FIDELITYFX_DIR } else {
     @((Join-Path $repo 'amd-sdk\FidelityFX\bin'), (Join-Path $victoryHome 'amd-fidelityfx')) |
         Where-Object { Test-Path (Join-Path $_ 'amd_fidelityfx_framegeneration_dx12.dll') } | Select-Object -First 1
@@ -491,7 +491,7 @@ foreach ($k in $moreSettings.Keys) {
 }
 # A held mouse that is not put back in the middle stops at the window's edge, and with it the turning.
 if ($settings.VICTORY_MOUSE_CAPTURE -eq '1' -and -not $settings.Contains('VICTORY_MOUSE_WARP')) { $settings.VICTORY_MOUSE_WARP = '1' }
-# Mouse and keyboard (F1, MOUSE AND KEYBOARD), as victory.exe play does it (play.rs): the keys and
+# Mouse and keyboard (F1, MOUSE AND KEYBOARD), as vivid.exe play does it (play.rs): the keys and
 # sensitivity in bindings.ini in %LOCALAPPDATA%\victory (VICTORY_HOME if set), written with the
 # repository's defaults the first time, and the game started with it. Without that file named, the game
 # had no mouse and keyboard however the menu was set, and KEY BINDINGS asked to turn them on (#1369).
@@ -535,7 +535,7 @@ $settings.VICTORY_MENU_CWD = $PWD.ProviderPath
 $settings.VICTORY_MENU_ARGS = "-Exe `$env:VICTORY_MENU_EXE -Build $Build$(if ($FrameGenReady -and -not $NoFrameGenReady) { ' -FrameGenReady' })$(if ($FixedStep) { ' -FixedStep' })" +
     $(if ($Splash) { " -Splash '$($Splash -replace "'", "''")'" }) + $(if ($NoPreloadWindow) { ' -NoPreloadWindow' })
 
-$victory = Join-Path $repo "target\$Build\victory.exe"
+$victory = Join-Path $repo "target\$Build\vivid.exe"
 if (-not (Test-Path $victory)) {
     # Not built yet: built here, once.
     if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { Write-Host "No $victory, and no cargo to build it with: install Rust (README), then start this again."; exit 1 }
@@ -552,7 +552,7 @@ if (-not (Test-Path -LiteralPath $Exe)) { Write-Host "No $Exe."; exit 1 }
 # relative path would not be found (the check above looks from the folder the launcher was started in).
 $Exe = (Resolve-Path -LiteralPath $Exe).ProviderPath
 # Every translated shader is SM 6.6. Windows 10's own Direct3D 12 stops at 6.5, and with no D3D12\D3D12Core.dll
-# beside victory.exe it makes no device at all ("none"); `victory get-d3d12` fetches Microsoft's newer runtime
+# beside vivid.exe it makes no device at all ("none"); `victory get-d3d12` fetches Microsoft's newer runtime
 # there, as `victory play` does. Asked only while that folder is missing; nothing is fetched at 6.6 or above.
 if (-not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $victory) 'D3D12\D3D12Core.dll'))) {
     $model = "$(& $victory shader-model 2>$null | Select-Object -Last 1)".Trim()
@@ -579,7 +579,7 @@ if ($env:FG_ADA_MFG -eq '1') {
             throw "The optional Ada MFG host is missing $file in $hostDir"
         }
     }
-    $hostExe = Join-Path $hostDir 'victory.exe'
+    $hostExe = Join-Path $hostDir 'vivid.exe'
     if (-not (Test-Path -LiteralPath $hostExe) -or (Get-FileHash $victory).Hash -ne (Get-FileHash $hostExe).Hash) {
         Copy-Item -LiteralPath $victory -Destination $hostExe -Force -ErrorAction Stop
     }
@@ -652,7 +652,7 @@ try {
         Complete-PreloadWindow $preloadWindow ('Preload {0} after {1:N1} min.' -f $how, $minutes) ($code -eq 0)
         if (-not $go) { $global:LASTEXITCODE = if ($code) { $code } else { 1 }; return }
     }
-    # DLSS Enabler (winmm.dll beside victory.exe) stays off in a process with a console window or console output,
+    # DLSS Enabler (winmm.dll beside vivid.exe) stays off in a process with a console window or console output,
     # so the layer runs without a window and its output comes through a pipe.
     $env:VFG_BIN = $victory; $env:VFG_EXE = $Exe
     $psi = [Diagnostics.ProcessStartInfo]::new('cmd.exe', ('/d /s /c ""%VFG_BIN%" run "%VFG_EXE%" --console {0} --execute 2>&1"' -f $console))
@@ -661,9 +661,9 @@ try {
     $p = [Diagnostics.Process]::Start($psi)
     while ($null -ne ($line = $p.StandardOutput.ReadLine())) { $writer.WriteLine($line); $line }
     $p.WaitForExit()
-    # How victory.exe ended, in the log: a run that stops without an error line (2026-12-06, RX 6750 XT) says here
+    # How vivid.exe ended, in the log: a run that stops without an error line (2026-12-06, RX 6750 XT) says here
     # whether it crashed (0xC0000005 an access violation, 0xC0000409 a fast fail, 0xC0000374 heap corruption) or quit.
-    $writer.WriteLine(('# victory.exe exited with code {0} (0x{0:X8}) at {1:HH:mm:ss}' -f $p.ExitCode, (Get-Date)))
+    $writer.WriteLine(('# vivid.exe exited with code {0} (0x{0:X8}) at {1:HH:mm:ss}' -f $p.ExitCode, (Get-Date)))
     $global:LASTEXITCODE = $p.ExitCode
 }
 finally { Pop-Location; $writer.Dispose(); Close-PreloadWindow $preloadWindow }

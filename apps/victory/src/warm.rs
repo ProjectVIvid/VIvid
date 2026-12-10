@@ -655,8 +655,8 @@ mod tests {
 
     #[test]
     fn shared_mark_ignores_the_program() {
-        let a = mark_fingerprint("base", r"e:\a\target\diag\victory.exe", "card", true);
-        let b = mark_fingerprint("base", r"e:\b\target\diag\victory.exe", "card", true);
+        let a = mark_fingerprint("base", r"e:\a\target\diag\vivid.exe", "card", true);
+        let b = mark_fingerprint("base", r"e:\b\target\diag\vivid.exe", "card", true);
         assert_eq!(a, b);
     }
 
@@ -669,12 +669,12 @@ mod tests {
 
     #[test]
     fn default_mark_keeps_the_program_and_its_old_value() {
-        let a = mark_fingerprint("base", r"e:\a\victory.exe", "card", false);
-        assert_ne!(a, mark_fingerprint("base", r"e:\b\victory.exe", "card", false));
+        let a = mark_fingerprint("base", r"e:\a\vivid.exe", "card", false);
+        assert_ne!(a, mark_fingerprint("base", r"e:\b\vivid.exe", "card", false));
         // The value as it was made before VICTORY_WARM_SHARED existed.
         let mut h = blake3::Hasher::new();
         h.update(b"base");
-        h.update(r"e:\a\victory.exe".as_bytes());
+        h.update(r"e:\a\vivid.exe".as_bytes());
         h.update(b"card");
         assert_eq!(a, h.finalize().to_hex()[..16].to_owned());
     }

@@ -42,10 +42,10 @@ const XCL: &str = r"E:\XCL";
 const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// The emulator the run scripts start. Without it (or without the script) PLAY reads UNAVAILABLE.
-const EMULATOR: &str = r"E:\XCL\wt-one\target\release\victory.exe";
+const EMULATOR: &str = r"E:\XCL\wt-one\target\release\vivid.exe";
 
 /// Foxhound's own build (its profile does not need the one above).
-const FOX_EMULATOR: &str = r"E:\XCL\wt-fox\target\release\victory.exe";
+const FOX_EMULATOR: &str = r"E:\XCL\wt-fox\target\release\vivid.exe";
 
 #[derive(Clone)]
 struct Profile {
@@ -74,10 +74,10 @@ fn portable_profiles() -> Vec<Profile> {
     if let Some(pr) = card::detect().as_ref().and_then(card::preset) {
         out.push(p(&pr.label, &pr.args));
     } else if card::detect().is_none() {
-        // No NVIDIA card (no nvidia-smi): the owner's AMD PC. play-nvidia.ps1's AMD profile sets everything
+        // No NVIDIA card (no nvidia-smi): an AMD card. play-nvidia.ps1's AMD profile sets everything
         // (no DLSS, the title's own FidelityFX upscaling, ray tracing off); no LOOK/RT -More, which would turn
         // the NVIDIA-tested ray tracing on. First, so it is the one chosen when the launcher opens.
-        out.push(p("MY PC: Ryzen 7 7700 + RX 6750 XT (Series S, no RT, no frame gen)", "-SeriesS -Preload"));
+        out.push(p("AMD Radeon: Series S, no RT, no frame gen", "-SeriesS -Preload"));
     }
     for (n, a) in [
         ("Series S, DLSS Ultra Performance, RT, frame gen (8 GB cards)", "-SeriesS -Dlss ultraperformance -FrameGen -Preload"),
@@ -125,7 +125,7 @@ fn default_profiles() -> Vec<Profile> {
     ]
 }
 
-/// Every port built on this PC: a folder under E:\XCL with `target\release\victory.exe` and a `scripts` folder
+/// Every port built on this PC: a folder under E:\XCL with `target\release\vivid.exe` and a `scripts` folder
 /// (its own launcher). Each is offered as a profile that starts it through `play-port.ps1`, after the
 /// hand-made profiles. A folder whose exe one of those already starts is still listed: the list is cheap.
 fn detected_ports() -> Vec<Profile> {
@@ -133,7 +133,7 @@ fn detected_ports() -> Vec<Profile> {
     let mut out: Vec<Profile> = dirs
         .flatten()
         .map(|d| d.path())
-        .filter(|d| d.join(r"target\release\victory.exe").exists() && d.join("scripts").is_dir())
+        .filter(|d| d.join(r"target\release\vivid.exe").exists() && d.join("scripts").is_dir())
         .filter(|d| !d.to_string_lossy().contains(' '))
         .map(|d| {
             let name = d.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -515,9 +515,9 @@ impl App {
         self.status = match file {
             Some(f) => {
                 let _ = Command::new("explorer.exe").arg("/select,").arg(&f).spawn();
-                format!("Report copied, and saved as {}. Send that file to the LNX team.", f.display())
+                format!("Report copied, and saved as {}. Attach that file to an issue on the VIvid page.", f.display())
             }
-            None => "Report copied to the clipboard: paste it in a text file and send it to the LNX team.".into(),
+            None => "Report copied to the clipboard: paste it in a text file and attach it to an issue on the VIvid page.".into(),
         };
     }
 }
@@ -1155,7 +1155,7 @@ impl eframe::App for App {
                 let script_ok = script_root().join(&self.profiles[self.chosen].script).exists();
                 let available = script_ok
                     && match settings::portable() {
-                        Some(root) => root.join(r"target\release\victory.exe").exists(),
+                        Some(root) => root.join(r"target\release\vivid.exe").exists(),
                         None => Path::new(EMULATOR).exists() || Path::new(FOX_EMULATOR).exists(),
                     };
                 // one game at a time: with the console hidden nothing else shows that PLAY started it
@@ -1356,5 +1356,5 @@ fn main() -> eframe::Result {
         return Ok(());
     }
     let options = eframe::NativeOptions { viewport, ..Default::default() };
-    eframe::run_native("LNX-VI", options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
+    eframe::run_native("VIvid", options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
 }

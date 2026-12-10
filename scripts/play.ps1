@@ -9,7 +9,7 @@
 # after every command (=light) cost an RTX 2080 Ti about 37 ms of card time a frame. For a device
 # loss: -More @{VICTORY_D3D12_DRED='light'}
 # Run it from a normal window, not as administrator: the driver then keeps its shader cache elsewhere.
-# These are the settings docs\findings.md was measured with. scripts\play-nvidia.ps1 and victory.exe play set
+# These are the settings docs\findings.md was measured with. scripts\play-nvidia.ps1 and vivid.exe play set
 # more since (the heaps' records at the submit, write-combined copies left on the card, the texture pool's): to
 # compare with those, pass them with -More.
 param(
@@ -34,7 +34,7 @@ if ($Safe) {
 if ($RayTracing) { $settings.VICTORY_BVH_BUILDER = '1' }
 foreach ($k in $More.Keys) { $settings[$k] = $More[$k] }
 
-$victory = Join-Path $PSScriptRoot "..\target\$Build\victory.exe"
+$victory = Join-Path $PSScriptRoot "..\target\$Build\vivid.exe"
 if (-not (Test-Path $victory)) { Write-Host "No $victory. Build it first (README.md)."; exit 1 }
 if (-not (Test-Path $Exe)) { Write-Host "No $Exe."; exit 1 }
 # (Other settings left over in this window go; where your files are, and which card, stay: the launcher's KEPT,

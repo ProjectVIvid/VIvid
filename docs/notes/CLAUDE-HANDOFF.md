@@ -22,9 +22,9 @@ then read `LNX-victory-main\LNX-victory-main\AGENTS.md` (the repository's own ru
   - Launches took 40-55 s on the first PC once pipelines were built.
 - **Private port.** It is for the owner's PCs only, so tune for the hardware directly rather than
   generically.
-- **How it starts.** The owner starts it with `LNX-VI.exe` (the launcher). The launcher runs
+- **How it starts.** The owner starts it with `VIvid.exe` (the launcher). The launcher runs
   `scripts\play-nvidia.ps1`, which builds the `VICTORY_*` switches and starts
-  `target\release\victory.exe run <exe> --console series-s|series-x --execute`.
+  `target\release\vivid.exe run <exe> --console series-s|series-x --execute`.
   - The launcher's own settings are in `%LOCALAPPDATA%\LNX-VI\launcher.cfg`. Its `launch_args`
     reach the script as `-More NAME=VALUE` pairs (plus flags such as `-SeriesS`), and these override
     the script.
@@ -91,7 +91,7 @@ stuttered at 12-17 fps.
 - **Do not edit `crates\victory-shader`.** Its source fingerprint is the shader cache's key, so any
   change retranslates every shader. The same applies to switches the script lists as part of the
   translation key (`BVH_MISS`, `NAN_SCRUB`, `SAMPLED_MARKS`).
-- **The driver's pipeline cache is keyed by `victory.exe`'s path.** A build in another target
+- **The driver's pipeline cache is keyed by `vivid.exe`'s path.** A build in another target
   directory (for example `target\diag`), or a moved exe, starts cold, with more stutter on the first
   run.
 - **Change one thing per test run.** Compare logs before and after, and tell the owner what each
@@ -223,7 +223,7 @@ to be measured on this PC.
 - **Preload skipped when nothing changed.** `victory preload` (run by the launcher before every start)
   took ~35 s even with nothing to do. It now writes `preload-stamp.txt` beside the pipeline lists after
   a whole preload and skips the next one when the stamp matches. On the first PC: game window in ~6 s
-  instead of ~42 s, and no pipelines built during play in the skipped runs. The stamp covers victory.exe,
+  instead of ~42 s, and no pipelines built during play in the skipped runs. The stamp covers vivid.exe,
   every `VICTORY_*` switch (so **changing a switch makes the next start do one whole preload**, expected),
   the game files, the translated shaders, the card and its driver, and the pipeline lists and library.
   `VICTORY_PRELOAD_ALWAYS=1` forces a whole preload every time. If anything looks wrong after a driver

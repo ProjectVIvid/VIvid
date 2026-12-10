@@ -14,8 +14,8 @@ const DEFAULT_GAME: &str = "";
 pub static PLAYTIME: AtomicU64 = AtomicU64::new(0);
 
 /// Portable mode: the launcher sits in (or one folder below) an unzipped release, a folder with
-/// `target\release\victory.exe` and `scripts\play-nvidia.ps1`. Everything then lives there and in
-/// %LOCALAPPDATA%\LNX-VI, and nothing of the LNX PC's own layout (E:\XCL) is used.
+/// `target\release\vivid.exe` and `scripts\play-nvidia.ps1`. Everything then lives there and in
+/// %LOCALAPPDATA%\VIvid, and nothing of the LNX PC's own layout (E:\XCL) is used.
 pub fn portable() -> Option<&'static Path> {
     static ROOT: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
     ROOT.get_or_init(|| {
@@ -23,7 +23,7 @@ pub fn portable() -> Option<&'static Path> {
         let dir = exe.parent()?;
         // Its own folder or up to 4 above it: a source build runs it from launcher\target\release.
         let found = dir.ancestors().take(5).find(|d| {
-            d.join(r"target\release\victory.exe").exists() && d.join(r"scripts\play-nvidia.ps1").exists()
+            d.join(r"target\release\vivid.exe").exists() && d.join(r"scripts\play-nvidia.ps1").exists()
         });
         found.map(Path::to_path_buf)
     })
@@ -33,9 +33,16 @@ pub fn portable() -> Option<&'static Path> {
 fn home(file: &str) -> PathBuf {
     match portable() {
         Some(_) => {
-            let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("LNX-VI");
+            let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default());
+            let dir = local.join("VIvid");
             let _ = std::fs::create_dir_all(&dir);
-            dir.join(file)
+            let at = dir.join(file);
+            // Settings kept by the launcher before it was named VIvid (%LOCALAPPDATA%\LNX-VI) are taken over once.
+            let old = local.join("LNX-VI").join(file);
+            if !at.exists() && old.exists() {
+                let _ = std::fs::copy(&old, &at);
+            }
+            at
         }
         None => Path::new(HOME).join(file),
     }
@@ -268,7 +275,7 @@ pub fn verify_job(dir: PathBuf, job: SharedJob, ctx: egui::Context) {
                 want.insert(f[0], (f[1].parse().unwrap_or(0), f[2]));
             }
         }
-        say(&job, &ctx, "Checking every file against the LNX reference…");
+        say(&job, &ctx, "Checking every file against the reference copy…");
         let now = files_of(&dir);
         {
             let mut j = job.lock().unwrap();
@@ -298,7 +305,7 @@ pub fn verify_job(dir: PathBuf, job: SharedJob, ctx: egui::Context) {
         }
         let missing = want.len();
         let msg = if bad + extra + missing == 0 {
-            format!("All {} files match the LNX reference. This copy is supported.", now.len())
+            format!("All {} files match the reference copy. This copy is supported.", now.len())
         } else {
             let _ = std::fs::write(home("integrity.log"), &log);
             format!("Not supported: {bad} different, {missing} missing, {extra} not in the reference. Details in integrity.log.")
@@ -474,10 +481,10 @@ pub fn update_job(out: Arc<Mutex<String>>, ctx: egui::Context) {
             return set("Pull failed (history moved?). Nothing was changed".into());
         }
         let running = Command::new("tasklist")
-            .args(["/FI", "IMAGENAME eq victory.exe", "/NH"])
+            .args(["/FI", "IMAGENAME eq vivid.exe", "/NH"])
             .creation_flags(0x0800_0000)
             .output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).contains("victory.exe"))
+            .map(|o| String::from_utf8_lossy(&o.stdout).contains("vivid.exe"))
             .unwrap_or(false);
         if running {
             return set(format!("Pulled {n} commits. The rebuild waits: the game is running. Restart the launcher after playing"));
@@ -628,7 +635,7 @@ impl App {
                     if let Some(d) = rfd::FileDialog::new().set_directory(&dir).pick_folder() {
                         self.cfg.game_dir = d.to_string_lossy().into_owned();
                         self.cfg.save();
-                        self.job.lock().unwrap().message = "Game folder set. Press VERIFY INTEGRITY to check it against the LNX reference.".into();
+                        self.job.lock().unwrap().message = "Game folder set. Press VERIFY INTEGRITY to check it against the reference copy.".into();
                     }
                 }
                 // 1 view folder
@@ -639,7 +646,7 @@ impl App {
                 }
                 // 2 verify
                 let y = top + 176.0;
-                self.row(ui, x0, x1, y, "Verify game file integrity", "Check every file against the LNX reference copy (exact same version, nothing changed)");
+                self.row(ui, x0, x1, y, "Verify game file integrity", "Check every file against the reference copy (exact same version, nothing changed)");
                 let (_, c) = ghost(ui, x1, y + 22.0, "VERIFY INTEGRITY", !running);
                 if c {
                     verify_job(PathBuf::from(&dir), self.job.clone(), ctx.clone());

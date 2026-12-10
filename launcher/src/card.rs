@@ -206,7 +206,7 @@ fn short_name(name: &str) -> String {
 }
 
 /// NVIDIA's DLSS files (Streamline) where play-nvidia.ps1 looks for them: VICTORY_STREAMLINE_DIR, the release
-/// folder's nvidia-sdk, or victory.exe's own folder under %LOCALAPPDATA%.
+/// folder's nvidia-sdk, or vivid.exe's own folder under %LOCALAPPDATA%.
 pub fn has_dlss_files(root: &Path) -> bool {
     let sl = |d: PathBuf| d.join("sl.interposer.dll").exists();
     std::env::var_os("VICTORY_STREAMLINE_DIR").is_some_and(|d| sl(PathBuf::from(d)))
@@ -311,7 +311,7 @@ fn scrub(text: &str) -> String {
 /// crash log. Written to the Desktop (or the launcher's folder) and returned with its path, to be copied.
 pub fn report(profile: &str, args: &str, last_exit: Option<i64>) -> (String, Option<PathBuf>) {
     let mut r = String::new();
-    r.push_str(&format!("LNX-VI help report, launcher {}\n", env!("CARGO_PKG_VERSION")));
+    r.push_str(&format!("VIvid help report, launcher {}\n", env!("CARGO_PKG_VERSION")));
     r.push_str(&format!("PC: {}\n", pc_line()));
     match detect() {
         Some(c) => r.push_str(&format!("Card: {} | {} MB | driver {}\n", c.name, c.vram_mb, c.driver)),
@@ -337,7 +337,7 @@ pub fn report(profile: &str, args: &str, last_exit: Option<i64>) -> (String, Opt
     }
     let r = scrub(&r);
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let name = format!("LNX-VI-report-{stamp}.txt");
+    let name = format!("VIvid-report-{stamp}.txt");
     let desktop = std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join("Desktop"));
     let spots = [desktop, std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf))];
     let saved = spots.into_iter().flatten().filter(|d| d.is_dir()).map(|d| d.join(&name)).find(|p| std::fs::write(p, &r).is_ok());

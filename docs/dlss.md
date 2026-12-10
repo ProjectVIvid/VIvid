@@ -56,13 +56,13 @@ The first launch after precompilation or an update can take a few minutes.
 If the screen stays black after three minutes, try these checks one at a time.
 
 1. In the NVIDIA App, open **Graphics → Program Settings**, then select or
-   add `victory.exe`. Set its **DLSS Override** options to **Off** or
+   add `vivid.exe`. Set its **DLSS Override** options to **Off** or
    **Use the 3D application setting**, then launch again.
 2. If the screen is still black, open PowerShell in the folder containing
-   `victory.exe`. Launch once with DLSS off to see whether the picture returns.
+   `vivid.exe`. Launch once with DLSS off to see whether the picture returns.
 
    ```powershell
-   .\victory.exe play --dlss off
+   .\vivid.exe play --dlss off
    ```
 
 If the problem persists, include the play log from a run of at least three
@@ -319,12 +319,12 @@ on an RTX 20 or 30. NVIDIA does not support this. Tried: DLSS Enabler 4.9.0 on
 an RTX 2080 8 GB, driver 621.40, Windows 11, with the script launcher
 (`PLAY_FRAMEGEN.cmd`, `scripts\play-nvidia.ps1`).
 
-1. Its `version.dll` goes beside `target\release\victory.exe` as `winmm.dll`:
-   victory.exe imports `winmm.dll`, not `version.dll`, so a `version.dll` there
+1. Its `version.dll` goes beside `target\release\vivid.exe` as `winmm.dll`:
+   vivid.exe imports `winmm.dll`, not `version.dll`, so a `version.dll` there
    is never loaded. The mod writes its settings and logs beside it.
 2. F1, FRAME GEN TYPE, DLSS (AUTO loads AMD's FSR 3 files into the process as
    well).
-3. In `OptiScaler.ini`, written beside victory.exe at the first start:
+3. In `OptiScaler.ini`, written beside vivid.exe at the first start:
    - `Dx12Upscaler=dlss` and
      `NvngxDlssPath=<repository>\nvidia-sdk\Streamline\bin\x64\nvngx_dlss.dll`.
      Without them it does not find NVIDIA's DLSS and puts another upscaler in
@@ -340,8 +340,8 @@ an RTX 2080 8 GB, driver 621.40, Windows 11, with the script launcher
 
 The mod stays off in a process with a console window or console output, so the
 launcher starts the layer without a window and reads its output through a pipe
-(closing the launcher's window no longer ends the game). victory.exe started
-on its own (`victory.exe play`, a double click) has a console window, and the
+(closing the launcher's window no longer ends the game). vivid.exe started
+on its own (`vivid.exe play`, a double click) has a console window, and the
 mod does not run there.
 
 By Streamline's own count, frames shown for each one rendered: 2.00, 3.00,
@@ -351,7 +351,7 @@ frames a second rendered, 45.6 shown (306 s). Series X at 1080p upscaled: 9 to
 
 Known: the process crashes when it ends (0xC0000005, after Streamline has shut
 down); one start in nine stopped during the device hand-over (an access
-violation in victory.exe) and the next one ran. The runs without a freeze also
+violation in vivid.exe) and the next one ran. The runs without a freeze also
 had `VICTORY_TEXTURE_ROOM_PERCENT=65`, which was not tested apart from flip
 metering. As with NVIDIA's, frames are generated only while the window has the
 focus.

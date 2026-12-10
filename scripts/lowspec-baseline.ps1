@@ -18,5 +18,5 @@ try {
         & cargo @a
         if ($LASTEXITCODE -ne 0) { throw "Baseline cargo $a failed with $LASTEXITCODE" }
     }
-    Write-Host "Unchanged baseline built at $dest\target\release\victory.exe"
+    Write-Host "Unchanged baseline built at $dest\target\release\vivid.exe"
 } finally { Pop-Location; Write-Host "Baseline worktree retained: $dest" }

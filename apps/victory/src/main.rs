@@ -24,7 +24,7 @@ use anyhow::Result;
 use clap::{Parser, Subcommand, ValueEnum};
 
 /// The Direct3D 12 runtime this program asks Windows for: Microsoft's D3D12
-/// Agility SDK 1.614, from `D3D12\D3D12Core.dll` beside victory.exe where it
+/// Agility SDK 1.614, from `D3D12\D3D12Core.dll` beside vivid.exe where it
 /// is there (exported by build.rs). Windows uses it only where its own is
 /// older: Windows 10's stops at shader model 6.5, and the translated shaders
 /// are 6.6 (`victory play` fetches it there; 2026-11-27, an RTX 3060 on
@@ -195,7 +195,7 @@ pub struct SdkPath(*const std::ffi::c_char);
 #[cfg(windows)]
 unsafe impl Sync for SdkPath {}
 
-/// Where `D3D12Core.dll` is, from victory.exe's folder.
+/// Where `D3D12Core.dll` is, from vivid.exe's folder.
 #[cfg(windows)]
 #[unsafe(no_mangle)]
 #[used]
@@ -297,7 +297,7 @@ fn system32_d3d12() -> *mut std::ffi::c_void {
 
 /// `VICTORY_PIX=1`: Microsoft PIX's GPU capturer (`WinPixGpuCapturer.dll`, from the newest
 /// `C:\Program Files\Microsoft PIX\<version>`) is loaded before Direct3D 12 is, so PIX can
-/// attach to this process and take GPU captures (PIX's "Attach" to `victory.exe`, then
+/// attach to this process and take GPU captures (PIX's "Attach" to `vivid.exe`, then
 /// "GPU Capture"). Off by default: nothing of PIX is loaded.
 #[cfg(windows)]
 fn load_pix_capturer() {
@@ -358,7 +358,7 @@ fn check_d3d12_beside() {
 
 #[derive(Parser)]
 #[command(
-    name = "victory",
+    name = "vivid",
     version,
     about = "Run an Xbox Series title natively on Windows"
 )]
@@ -642,17 +642,17 @@ fn main() -> Result<()> {
     }
     // Started with nothing after its name (a double click): play.
     let bare = std::env::args_os().len() == 1;
-    // This PC's own way to play, when there is one: `Play-VIctory.cmd` in the
-    // repository's root (two folders up from `target\release\victory.exe`),
+    // This PC's own way to play, when there is one: `Play-VIvid.cmd` in the
+    // repository's root (two folders up from `target\release\vivid.exe`),
     // which sets VICTORY_HOME and the game's folder and runs
     // `scripts\play-nvidia.ps1` with its measured profile. That script starts
-    // victory.exe again with arguments, so this runs once.
+    // vivid.exe again with arguments, so this runs once.
     // `VICTORY_BARE_PLAY=1`: the built-in play, as before.
     #[cfg(windows)]
     if bare && std::env::var_os("VICTORY_BARE_PLAY").is_none_or(|v| v != "1")
         && let Some(cmd) = std::env::current_exe()
             .ok()
-            .and_then(|exe| Some(exe.parent()?.parent()?.parent()?.join("Play-VIctory.cmd")))
+            .and_then(|exe| Some(exe.parent()?.parent()?.parent()?.join("Play-VIvid.cmd")))
             .filter(|cmd| cmd.is_file())
     {
         println!("Starting {} (this PC's profile).", cmd.display());

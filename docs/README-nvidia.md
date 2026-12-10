@@ -80,14 +80,14 @@ The diagnostics build (frame timelines, captures, GPU timing) is optional:
    [Environment]::SetEnvironmentVariable('VICTORY_STREAMLINE_DIR', 'D:\sdk\streamline-sdk-v2.14.16\bin\x64', 'User')
    ```
 
-   Check it without the title: `target\release\victory.exe upscaler-check --device` (and `--present` for Frame
+   Check it without the title: `target\release\vivid.exe upscaler-check --device` (and `--present` for Frame
    Generation). Details: [docs/dlss.md](docs/dlss.md). Without Streamline the launcher runs without DLSS.
 
 3. **Translate the shaders ahead** (a few minutes, once per new build of VIctory-NVIDIA):
 
    ```powershell
    $env:VICTORY_HOST_WAVE = '32'   # NVIDIA runs 32-lane waves; leave it out on AMD
-   target\release\victory.exe shaders
+   target\release\vivid.exe shaders
    ```
 
 ## Run
@@ -118,7 +118,7 @@ makes (`VICTORY_PIPELINE_BOOK=1`, set by the launcher); afterwards make them all
 
 ```powershell
 $env:VICTORY_HOST_WAVE = '32'
-target\release\victory.exe warm
+target\release\vivid.exe warm
 ```
 
 The NVIDIA driver keeps its compiled pipelines **per program path**: a build run from another folder starts cold.

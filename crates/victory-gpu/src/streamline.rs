@@ -616,7 +616,7 @@ fn notice_of(f: &Facts, dlss_live: bool, fsr_live: bool) -> Vec<String> {
     let no_dlss_fg = f.dlss_fg_asked && !f.dlss_fg_supported;
     // A card the driver names as having no DLSS Frame Generation (RTX 20 and 30) that runs it
     // anyway: a mod unlocked it — MFG Unlocker, loaded here ([`mfg_loaded`]) or beside
-    // victory.exe under Windows' own name (`winmm.dll` and the like).
+    // vivid.exe under Windows' own name (`winmm.dll` and the like).
     let unlocked_by_mod = f.mfg_loaded || (!f.adapter.is_empty() && !dlss_framegen_card(&f.adapter));
     if no_dlss_fg && !f.mfg_loaded {
         match f.no_dlss_fg.unwrap_or(NoDlssFg::Card) {
@@ -1000,7 +1000,7 @@ pub fn device_shader_model(device: &ID3D12Device) -> Option<(u32, u32)> {
 /// question; `None` without one. Windows' first adapter can be an integrated GPU
 /// (foxhound issue #14), whose answer is not the card's. Windows 10's own
 /// Direct3D 12 stops at 6.5; Microsoft's newer runtime (`D3D12\D3D12Core.dll`
-/// beside the program, which victory.exe asks for) runs 6.6. Made in a process of
+/// beside the program, which vivid.exe asks for) runs 6.6. Made in a process of
 /// its own (`victory shader-model`), since a process keeps the first runtime it loads.
 pub fn highest_shader_model() -> Option<(u32, u32)> {
     use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;

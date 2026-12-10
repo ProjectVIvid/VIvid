@@ -89,9 +89,9 @@ that.
 - **What it is:** the game crashes on purpose when its main loop's heartbeat
   has not changed for 30 one-second ticks (#1428 found the loop). It shows what
   stalled, not why.
-- **What to do:** if it happens on the first start after a new `victory.exe`,
+- **What to do:** if it happens on the first start after a new `vivid.exe`,
   the shaders are most likely being made again. Run F1, PRELOAD SHADERS (or
-  `victory.exe play --preload`) once. The maintainer follows these stalls in
+  `vivid.exe play --preload`) once. The maintainer follows these stalls in
   #628, and #846 and #990 hold more of them. To see what the stall turns into,
   a diagnostics build can keep the game going through it:
   `--set VICTORY_POKE=71b6340:1` sets the watchdog's quit flag (#1428).

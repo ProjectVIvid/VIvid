@@ -1,6 +1,6 @@
 # Tests for scripts\play-rig.ps1 and scripts\watch-rig.ps1, run as a user would run them (separate processes),
 # in a folder of their own: VICTORY_HOME points there, so nothing of a real setup is read or changed. A stand-in
-# victory.exe (compiled here) plays the game's part; no game files are used.
+# vivid.exe (compiled here) plays the game's part; no game files are used.
 #
 #   Invoke-Pester .\scripts\tests            (Pester 3.4, as Windows 10 ships it, or later 3.x/4.x)
 #
@@ -13,7 +13,7 @@ $watcher = Join-Path $scripts 'watch-rig.ps1'
 $root = Join-Path ([IO.Path]::GetTempPath()) ('play-rig-tests-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 $home_ = Join-Path $root 'home'
 $game = Join-Path $root 'game\game_scarlett_master.exe'
-$fake = Join-Path $root 'bin\victory.exe'
+$fake = Join-Path $root 'bin\vivid.exe'
 New-Item -ItemType Directory -Force (Join-Path $home_ 'logs'), (Join-Path $home_ 'cache\pipelines'), (Join-Path $home_ 'data\7952987A'), (Split-Path $game), (Split-Path $fake) | Out-Null
 Set-Content $game 'placeholder' -Encoding ASCII
 
@@ -147,7 +147,7 @@ try {
         }
     }
 
-    Describe 'leftover victory.exe processes' {
+    Describe 'leftover vivid.exe processes' {
         It 'calls a warm worker whose parent is gone left behind, and one whose parent runs work in progress' {
             $env:VICTORY_HOME = $home_; $env:FAKE_PLAY_SECONDS = '40'
             # An orphan: started by a PowerShell that ends at once.
@@ -158,7 +158,7 @@ try {
             $mine = Start-Process $fake -ArgumentList 'warm', '--these', '2' -WindowStyle Hidden -PassThru
             Start-Sleep -Seconds 2
             try {
-                $orphan = Get-CimInstance Win32_Process -Filter "Name='victory.exe'" | Where-Object { $_.CommandLine -match '--these 1' } | Select-Object -First 1
+                $orphan = Get-CimInstance Win32_Process -Filter "Name='vivid.exe'" | Where-Object { $_.CommandLine -match '--these 1' } | Select-Object -First 1
                 $orphan | Should Not BeNullOrEmpty
                 $out = Invoke-Launcher @('-Check')
                 $out | Should Match ("pid {0}, warm, [\d.]+ GB committed, its parent is gone \(left behind\)" -f $orphan.ProcessId)
@@ -166,7 +166,7 @@ try {
                 # -Yes takes the default answer, no: nothing is ended.
                 (Get-Process -Id $orphan.ProcessId -ErrorAction SilentlyContinue) | Should Not BeNullOrEmpty
             } finally {
-                Get-CimInstance Win32_Process -Filter "Name='victory.exe'" | Where-Object { $_.ExecutablePath -eq $fake } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+                Get-CimInstance Win32_Process -Filter "Name='vivid.exe'" | Where-Object { $_.ExecutablePath -eq $fake } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
                 $env:FAKE_PLAY_SECONDS = $null
             }
         }
@@ -193,7 +193,7 @@ try {
             $s | Add-Member -NotePropertyName preloadSkip -NotePropertyValue $key -Force
             $s | ConvertTo-Json | Set-Content $state
             $out = Invoke-Launcher @('-Check')
-            $out | Should Match 'shader preload skipped for this victory.exe and driver'
+            $out | Should Match 'shader preload skipped for this vivid.exe and driver'
             $out | Should Not Match '--preload'
         }
         It 'records the run with its memory columns, keeping older rows' {
@@ -217,14 +217,14 @@ try {
             $play = Start-Process $fake -ArgumentList 'play', 'x' -WindowStyle Hidden -PassThru
             $out = & powershell -NoProfile -ExecutionPolicy Bypass -File $watcher -ReportEvery 3 -MaxMinutes 2 2>&1 | ForEach-Object { "$_" }
             $text = $out -join "`n"
-            $text | Should Match 'victory.exe started'
+            $text | Should Match 'vivid.exe started'
             $text | Should Match 'GAME ENDED, closed normally'
             $text | Should Match '90 s in game, rendered fps median 30\.0'
             $env:FAKE_PLAY_SECONDS = $null
         }
     }
 } finally {
-    Get-CimInstance Win32_Process -Filter "Name='victory.exe'" | Where-Object { $_.ExecutablePath -eq $fake } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Get-CimInstance Win32_Process -Filter "Name='vivid.exe'" | Where-Object { $_.ExecutablePath -eq $fake } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     $env:VICTORY_HOME = $null
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
 }

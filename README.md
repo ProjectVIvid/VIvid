@@ -8,7 +8,7 @@ tuned for **AMD Radeon RX 6000 cards with 12 GB and 32 GB of RAM**: a console-st
 (`VICTORY_PACE=auto`), raw constant-buffer reads on AMD (`VICTORY_PORT_CBV`), classic PC-style keyboard
 and mouse bindings with sections for menus, the map, the phone, vehicles, aircraft and more, key
 prompts drawn from your bindings (mouse buttons as a mouse), and notes from the tuning in
-[`docs/notes`](docs/notes). The launcher keeps its file name, `LNX-VI.exe`; the switches keep their `VICTORY_` names.
+[`docs/notes`](docs/notes). The launcher is `VIvid.exe` and the program it starts `vivid.exe`; the switches keep their `VICTORY_` names.
 LNX-victory's own text follows, unchanged except where it names this fork.
 
 **This repository contains no game files, code or art.** You need your own legally obtained copy.
@@ -21,7 +21,7 @@ project, LNX-victory, has its own Discord for its own builds.
 
 1. Download the newest zip from [Releases](https://github.com/ProjectVIvid/VIvid/releases) and unzip it
    anywhere (keep the folder as it is).
-2. Open **`LNX-VI.exe`** and pick your game folder (the one with the game's main executable). It asks once.
+2. Open **`VIvid.exe`** and pick your game folder (the one with the game's main executable). It asks once.
 3. NVIDIA: press **GET DLSS FILES** once (NVIDIA's files, about 70 MB). Windows 10 only: also run
    `Get-D3D12.cmd` once.
 4. Press **PLAY**. The profile is picked for your card: on an NVIDIA RTX 20 to 50 card ray tracing, DLSS
@@ -144,7 +144,7 @@ $rt = @{
 once: the submitting thread is busy all frame (about 34 ms) and the card about 90 % (33-35 ms).
 </details>
 
-## LNX-VI launcher
+## VIvid launcher
 
 In the release zip, source in [`launcher/`](launcher) (Rust, egui).
 
@@ -160,11 +160,11 @@ In the release zip, source in [`launcher/`](launcher) (Rust, egui).
 Needs the Rust toolchain and Visual Studio's C++ build tools.
 
 ```powershell
-cargo build --release -p victory      # the port: target\release\victory.exe
-cd launcher; cargo build --release    # the launcher; copy it to the repository folder as LNX-VI.exe
+cargo build --release -p victory      # the port: target\release\vivid.exe
+cd launcher; cargo build --release    # the launcher; copy it to the repository folder as VIvid.exe
 ```
 
-`LNX-VI.exe` in the repository folder then works like the release one, and its UPDATE pulls and rebuilds.
+`VIvid.exe` in the repository folder then works like the release one, and its UPDATE pulls and rebuilds.
 
 ## What is merged, and credits
 

@@ -1,4 +1,4 @@
-# LNX-VI update log, newest first. "## date | tag | title", then "- " lines.
+# VIvid update log, newest first. "## date | tag | title", then "- " lines.
 ## 2026-12-02 | v0.3-test | Faster loading
 - Shader cache packed into one file: no more opening 130,000 small files (first start packs it once, a few minutes)
 - Windows search keeps pointing at your LNX-VI, not at another copy you opened once

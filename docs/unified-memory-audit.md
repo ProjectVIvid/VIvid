@@ -85,9 +85,9 @@ card tens of milliseconds a pass (`shadow.rs:180-187`).
   quoted from this repository's documents and comments, or from upstream
   threads, each with its source. Upstream figures are of other trees and
   are marked so.
-- **`victory.exe` does not start on this PC.** Windows answers "An
+- **`vivid.exe` does not start on this PC.** Windows answers "An
   Application Control policy has blocked this file" (error 4551) for the
-  built `victory.exe`, and for the test programs of `victory-loader` and
+  built `vivid.exe`, and for the test programs of `victory-loader` and
   `xtask`. That is a security setting of the PC and was left alone. It
   rules out `victory replay`, `victory upscaler-check` and the in-place
   probe here until the program is allowed or signed.
@@ -845,12 +845,12 @@ not what the translator makes of it. So:
 The menu calls the option "SLOW, BROKEN", and `findings.md` describes
 "blown-out light and black patches, more broken than without the builder".
 That run used the script launcher, which does not set the switch, so this
-is not shown to be its cause; but for `victory.exe` it is a cause, and no
+is not shown to be its cause; but for `vivid.exe` it is a cause, and no
 picture taken with the builder from that program can be trusted.
 
 **Fixed:** where the switch is set, the key says which of the two the
 translator does (`victory_shader::emit::bvh_miss`). A start of
-`victory.exe` therefore translates its shaders once more, as after any
+`vivid.exe` therefore translates its shaders once more, as after any
 change to the translator. Test:
 `the_builder_beside_bvh_miss_changes_the_shader_cache_key`.
 
@@ -861,7 +861,7 @@ title to build and unit-test; all of them need a title run to accept.
 
 **Phase 0, instruments.** The read watch; the refusal lines read from one
 run; the bus bench; the bench that drives `Host::submit`. A fix for
-`victory.exe` on PCs with Application Control (signing, or a documented
+`vivid.exe` on PCs with Application Control (signing, or a documented
 exception) so that replay works where the title is not.
 
 **Phase 1, what is nearly free.** The levels-on-demand guard (5.1). The
@@ -980,7 +980,7 @@ Windows 11 26300, RTX 5080 16 GB, driver 617.42, Rust 1.98.1, release.
 | xtask | not run | | |
 
 The two failures and the two programs not run are one cause: Windows
-refused to start `victory.exe` and the two test programs (error 4551, an
+refused to start `vivid.exe` and the two test programs (error 4551, an
 Application Control policy). They are not failures of the code. The
 asset-policy test lives in `xtask` and so did not run.
 
@@ -1082,7 +1082,7 @@ the memory, may be what takes the time. The CPU's figures are one copy of
 After the changes of section 8, the whole workspace again: victory-gpu 481
 passed, 0 failed, 38 ignored (four tests and one measurement more than
 before); every other crate as in the table above, and this time Windows
-let `victory.exe` and `victory-loader`'s tests start, so `tests/census.rs`
+let `vivid.exe` and `victory-loader`'s tests start, so `tests/census.rs`
 passed 2 of 2 and `victory-loader` 46 of 46.
 
 Then, with Smart App Control turned off on this PC by its owner, the three
@@ -1107,7 +1107,7 @@ step of CI, did not pass on `32ecacf` itself with the pinned toolchain:
 and with all features `descriptor.rs:1234`. The branch puts the four
 right, each as the lint asks and with no change of what the code does.
 
-Not run: anything through `victory.exe` (blocked, as above), and a second
+Not run: anything through `vivid.exe` (blocked, as above), and a second
 build of the tests alone (`cargo test -p victory-gpu --lib` makes another
 program, which Windows also refused).
 

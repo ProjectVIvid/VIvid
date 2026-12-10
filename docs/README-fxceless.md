@@ -236,7 +236,7 @@ Run the title:
 
 ```powershell
 cargo build --release -p victory
-target\release\victory.exe run <game dir>\<the title's exe> --execute
+target\release\vivid.exe run <game dir>\<the title's exe> --execute
 ```
 
 The window caption shows the framerate. Saves, settings and `crashes.log`
@@ -301,7 +301,7 @@ the translated shaders do not require it at runtime.
 A release build has no debugging aids. Build them in with
 
 ```powershell
-cargo build --profile diag -p victory --features diagnostics   # target\diag\victory.exe
+cargo build --profile diag -p victory --features diagnostics   # target\diag\vivid.exe
 ```
 
 The on/off switches below (`...=1`) are off when unset or set to `0`.

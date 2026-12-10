@@ -516,7 +516,7 @@ fn mark_written(mark: &std::path::Path) -> bool {
     if let Some(dir) = mark.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    std::fs::write(mark, "this victory.exe was warmed up (its first start, then a restart)\r\n").is_ok()
+    std::fs::write(mark, "this vivid.exe was warmed up (its first start, then a restart)\r\n").is_ok()
 }
 
 pub(crate) fn warmup_notice(seconds: u64) -> Vec<String> {
@@ -1280,7 +1280,7 @@ impl Menu {
         let mark = std::path::PathBuf::from(get("VICTORY_WARMUP_MARK"));
         let marked = mark.as_os_str().is_empty() || mark_written(&mark);
         if marked {
-            tracing::info!(seconds, mark = %mark.display(), "first start of this victory.exe: warmed up; the game starts again");
+            tracing::info!(seconds, mark = %mark.display(), "first start of this vivid.exe: warmed up; the game starts again");
             self.restart(Then::Play);
         } else {
             tracing::warn!(mark = %mark.display(), "first start: the warmed mark could not be written; the game goes on, no restart");

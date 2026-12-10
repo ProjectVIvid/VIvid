@@ -912,7 +912,7 @@ fn offer_mfg(card: &str, menu_file: &Path) -> bool {
     println!("This card ({card}) runs DLSS, but NVIDIA's DLSS frame generation only on RTX 40 and later.");
     println!("MFG Unlocker, someone else's mod (github.com/dashdogy/MFG-Unlocker, MIT licence, about 5 MB),");
     println!("unlocks it on RTX 20 and 30 cards. NVIDIA does not support that, and it was not tested with");
-    println!("this game. On, it is downloaded now and loaded by victory.exe at every start with DLSS frame");
+    println!("this game. On, it is downloaded now and loaded by vivid.exe at every start with DLSS frame");
     println!("generation on or ready; F1, MFG UNLOCKER turns it off again. Off, the game uses AMD's FSR 3");
     println!("frame generation (2x) on this card.");
     print!("Turn MFG Unlocker on? [y/N] ");
@@ -1070,7 +1070,7 @@ fn read_shader_model(text: &str) -> Option<((u32, u32), Option<String>)> {
 
 /// Runs the fetcher: Microsoft's D3D12Core.dll from nuget.org into `to`.
 fn fetch_d3d12(to: &Path) -> Result<()> {
-    std::fs::create_dir_all(to).with_context(|| format!("creating {} (beside victory.exe)", to.display()))?;
+    std::fs::create_dir_all(to).with_context(|| format!("creating {} (beside vivid.exe)", to.display()))?;
     let script = std::env::temp_dir().join(format!("victory-get-d3d12-{}.ps1", std::process::id()));
     std::fs::write(&script, FETCH_D3D12).with_context(|| format!("writing {}", script.display()))?;
     let status = std::process::Command::new("powershell.exe")
@@ -1116,7 +1116,7 @@ fn check_shader_model() -> Result<()> {
     }
     let needed = victory_hle::streamline::SHADER_MODEL_NEEDED;
     // None: no device was made at all (Windows 10 22H2 with main.rs's D3D12SDKVersion and no
-    // D3D12\ beside victory.exe), so there is no shader model to answer: fetch as below 6.6.
+    // D3D12\ beside vivid.exe), so there is no shader model to answer: fetch as below 6.6.
     let asked = shader_model();
     let on = asked.as_ref().and_then(|(_, card)| card.as_deref()).map(|c| format!(" on {c}")).unwrap_or_default();
     let found = asked.map(|(model, _)| model);
@@ -1192,14 +1192,14 @@ fn check_shader_model() -> Result<()> {
         if to.join("D3D12Core.dll").is_file() {
             runtime_in_place_advice(crate::windows_build())
         } else {
-            "`victory get-d3d12` fetches Microsoft's newer runtime into D3D12 beside victory.exe; \
+            "`victory get-d3d12` fetches Microsoft's newer runtime into D3D12 beside vivid.exe; \
              or use Windows 11"
                 .to_owned()
         }
     )
 }
 
-/// What to do when Microsoft's runtime is beside victory.exe and the card still runs below 6.6,
+/// What to do when Microsoft's runtime is beside vivid.exe and the card still runs below 6.6,
 /// on Windows `build`. Windows 10 loads that runtime only from version 1909 with its updates
 /// (build 18363.1350, or 19041.789 for 2004 and 20H2; Microsoft's "Getting started with the
 /// Agility SDK"), so there an older Windows is as likely as the driver: #1035 had the runtime
@@ -1207,12 +1207,12 @@ fn check_shader_model() -> Result<()> {
 fn runtime_in_place_advice(build: Option<u32>) -> String {
     match build {
         Some(build) if build < 22000 => format!(
-            "Microsoft's newer runtime is in place (D3D12 beside victory.exe), and this Windows 10 \
+            "Microsoft's newer runtime is in place (D3D12 beside vivid.exe), and this Windows 10 \
              (build {build}) did not take it. Windows 10 loads it from version 1909 with its updates \
              (build 18363.1350, or 19041.789 for 2004 and 20H2; 1809 and LTSC 2019 not at all): \
              update Windows (Windows Update), or the graphics driver"
         ),
-        _ => "Microsoft's newer runtime is in place (D3D12 beside victory.exe), so it is the graphics \
+        _ => "Microsoft's newer runtime is in place (D3D12 beside vivid.exe), so it is the graphics \
               driver: update it, or use Windows 11"
             .to_owned(),
     }
@@ -1277,7 +1277,7 @@ fn memory_warning(ram: u64, files: &[String]) -> Option<String> {
     ))
 }
 
-/// The file that says this victory.exe (its bytes) had its first start, where
+/// The file that says this vivid.exe (its bytes) had its first start, where
 /// every shader was made before the game ran: `%LOCALAPPDATA%\victory\warmed\<hash>`.
 /// `None`: the exe could not be read.
 fn warmup_mark(home: &Path, program: &Path) -> Option<PathBuf> {
@@ -1321,7 +1321,7 @@ fn set_restart(
 pub(crate) struct Ready {
     pub(crate) exe: PathBuf,
     pub(crate) series_s: bool,
-    /// The first start of this victory.exe: every shader is made before the
+    /// The first start of this vivid.exe: every shader is made before the
     /// game runs (`preload`), since the driver has none of them yet.
     pub(crate) warmup_mark: Option<PathBuf>,
     /// That mark's path even when it is there (`None` with the warm-up restart):
@@ -1458,7 +1458,7 @@ pub(crate) fn prepare(o: &Play) -> Result<Ready> {
             println!("AMD's FSR 3 picked), the one thing it unlocks. A start with it on or ready loads it.");
         }
     }
-    // The first start of this victory.exe (no mark for its bytes yet): every shader is made
+    // The first start of this vivid.exe (no mark for its bytes yet): every shader is made
     // before the game runs (main.rs calls `preload`), so the driver has them all before the
     // title's first frame instead of making them while the world loads.
     // `--set VICTORY_WARMUP_RESTART=<seconds>`: the warm-up restart instead.
@@ -1470,7 +1470,7 @@ pub(crate) fn prepare(o: &Play) -> Result<Ready> {
     let warmup_mark = if restart || named_cache { None } else { warmup_mark(&home, &program) };
     let preload_mark = (!restart).then(|| mark_path(&home, &program)).flatten();
     if warmup_mark.is_some() {
-        println!("First start of this version of victory.exe: preloading shaders before the game starts.");
+        println!("First start of this version of vivid.exe: preloading shaders before the game starts.");
         println!("This can take a while and is recorded once it succeeds.");
     }
     // Where the menu saves, and how it starts the title again: with this start's options.
@@ -1483,7 +1483,7 @@ pub(crate) fn prepare(o: &Play) -> Result<Ready> {
         String::new()
     } else {
         println!("Beside this program, loaded in its place by Windows: {} (a mod, e.g. MFG Unlocker).", mods.join(", "));
-        format!("# beside victory.exe (mods, loaded instead of Windows' own): {}\n", mods.join(" "))
+        format!("# beside vivid.exe (mods, loaded instead of Windows' own): {}\n", mods.join(" "))
     };
     let note_lines: String = no_dlss_note.lines().map(|l| format!("# {l}\n")).collect();
     for l in no_dlss_note.lines() {
@@ -1792,7 +1792,7 @@ mod tests {
 
     #[test]
     fn restart_arguments_keep_the_title_path_out_of_powershell_source() {
-        let launcher = Path::new(r"C:\Player’s files\victory.exe");
+        let launcher = Path::new(r"C:\Player’s files\vivid.exe");
         let title = Path::new(r"D:\Jeux 雪\Player's game.exe");
         let mut settings = BTreeMap::new();
         for (ready, disabled) in [(false, false), (true, false), (true, true)] {

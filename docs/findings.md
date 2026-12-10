@@ -155,9 +155,9 @@ time either — it moves with the queue.
 
 ## Faults found
 
-- **No DLSS at all, for days, without a word.** `victory.exe upscaler-check` said
+- **No DLSS at all, for days, without a word.** `vivid.exe upscaler-check` said
   "DLSS NOT supported ... feature missing" against a Streamline folder that had
-  `sl.dlss_g.dll` but no `sl.dlss.dll` or `nvngx_dlss.dll`. `victory.exe get-dlss` fixed it
+  `sl.dlss_g.dll` but no `sl.dlss.dll` or `nvngx_dlss.dll`. `vivid.exe get-dlss` fixed it
   and the same check then said "DLSS supported, frame generation supported". Worth having
   the check say which file is missing, not just which feature.
 - **A MiB count that wrapped.** `VICTORY_UPLOAD_QUEUE` parsed a MiB count with
@@ -266,7 +266,7 @@ One PC: Ryzen 7 9800X3D (8 cores, 16 threads), 48 GB, RTX 5090 D 32 GB (driver 6
 Windows 11 28000, NVMe SSD. Series X profile, 3840x2160 output, DLSS Balanced (Preset K),
 DLSS Frame Generation 4x (Streamline 2.14.16, NGX 310.9.16), release build at `a4d05e7`,
 25,758 shaders translated ahead (`victory shaders`) and 4,010 used pipelines warmed ahead
-(`victory warm --used`) on one shared `victory.exe` path so every run hits the same driver
+(`victory warm --used`) on one shared `vivid.exe` path so every run hits the same driver
 cache.
 
 Three runs over the same outdoor stretch from the first protagonist's house, after the first mission, save
@@ -424,4 +424,4 @@ run).
 
 ## Warm once per translator (VICTORY_WARM_SHARED=1, off by default)
 
-Every new worktree re-warmed ~4,250 used pipelines (about 6.5 min) because the warm mark hashed the running victory.exe path. With VICTORY_WARM_SHARED=1, `warm --used` also stores what it makes in host-pipelines.bin, marks each pipeline done only after a save that holds it, and the mark leaves the program path out (translator, driver, samplers, card only). A second worktree on the same cache folder with the same translator then finds every mark and the library and makes nothing. Not measured yet.
+Every new worktree re-warmed ~4,250 used pipelines (about 6.5 min) because the warm mark hashed the running vivid.exe path. With VICTORY_WARM_SHARED=1, `warm --used` also stores what it makes in host-pipelines.bin, marks each pipeline done only after a save that holds it, and the mark leaves the program path out (translator, driver, samplers, card only). A second worktree on the same cache folder with the same translator then finds every mark and the library and makes nothing. Not measured yet.

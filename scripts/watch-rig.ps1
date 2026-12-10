@@ -1,6 +1,6 @@
 # Live performance watch for a VIctory run, in a window of its own (play-rig.ps1 -Watch opens it), read-only:
 # the newest play log in %LOCALAPPDATA%\victory\logs, Windows' commit, the game's processes, nvidia-smi. It waits
-# for victory.exe, reports every -ReportEvery seconds (rendered fps, stalls, memory, GPU), alerts at once on low
+# for vivid.exe, reports every -ReportEvery seconds (rendered fps, stalls, memory, GPU), alerts at once on low
 # commit, out-of-memory, errors in the log, stalls and GPU heat, and ends with a line for the whole run.
 #
 #   .\scripts\watch-rig.ps1                    until the game ends
@@ -46,7 +46,7 @@ function Save {
 function Pct($list, [double]$q) { $a = @($list | Sort-Object); if (-not $a.Count) { return $null }; $a[[math]::Min($a.Count - 1, [math]::Floor($q * $a.Count))] }
 function CacheMB { [math]::Round(((Get-ChildItem $cacheDir -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum) / 1MB) }
 
-if ($fresh) { Emit 'watching: waiting for victory.exe (preload, then the game)' } else { Emit 'watch re-armed; carrying on' }
+if ($fresh) { Emit 'watching: waiting for vivid.exe (preload, then the game)' } else { Emit 'watch re-armed; carrying on' }
 $deadline = if ($MaxMinutes -gt 0) { (Get-Date).AddMinutes($MaxMinutes) } else { [datetime]::MaxValue }
 $lastReport = Get-Date
 $win = New-Object System.Collections.Generic.List[double]     # in-game fps windows since the last report
@@ -62,7 +62,7 @@ while ((Get-Date) -lt $deadline) {
     foreach ($p in $procs) { if (-not $cmdOf.ContainsKey($p.Id)) { $cmdOf[$p.Id] = [string](Get-CimInstance Win32_Process -Filter "ProcessId=$($p.Id)").CommandLine } }
     $preloading = @($procs | Where-Object { $cmdOf[$_.Id] -match '\spreload\s' }).Count -gt 0
     if ($procs.Count) {
-        if (-not $s.GameSeen) { $s.GameSeen = $true; Emit "victory.exe started (pid $(($procs | ForEach-Object Id) -join ', '))" }
+        if (-not $s.GameSeen) { $s.GameSeen = $true; Emit "vivid.exe started (pid $(($procs | ForEach-Object Id) -join ', '))" }
         $goneSince = $null
     } elseif ($s.GameSeen) {
         if (-not $goneSince) { $goneSince = Get-Date }

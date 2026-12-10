@@ -1,4 +1,4 @@
-//! victory.exe exports `D3D12SDKVersion` and `D3D12SDKPath` (main.rs): Windows'
+//! vivid.exe exports `D3D12SDKVersion` and `D3D12SDKPath` (main.rs): Windows'
 //! Direct3D 12 reads them from the process's executable to load Microsoft's
 //! newer runtime from `D3D12\` beside it. An executable exports nothing by
 //! itself, so the linker is told to.
@@ -43,7 +43,7 @@ fn branding(out: &std::path::Path) {
         found.pop()
     });
     let Some(rc) = rc else {
-        println!("cargo:warning=no rc.exe: victory.exe keeps no name or icon of the game");
+        println!("cargo:warning=no rc.exe: vivid.exe keeps no name or icon of the game");
         return;
     };
     let name = "the title";
@@ -55,7 +55,7 @@ fn branding(out: &std::path::Path) {
         "1 VERSIONINFO\nFILEVERSION 1,0,0,0\nPRODUCTVERSION 1,0,0,0\nFILEOS 0x40004\nFILETYPE 0x1\n\
          BEGIN\n BLOCK \"StringFileInfo\"\n BEGIN\n  BLOCK \"040904b0\"\n  BEGIN\n\
            VALUE \"FileDescription\", \"{name}\"\n   VALUE \"ProductName\", \"{name}\"\n\
-           VALUE \"InternalName\", \"victory\"\n   VALUE \"OriginalFilename\", \"victory.exe\"\n\
+           VALUE \"InternalName\", \"vivid\"\n   VALUE \"OriginalFilename\", \"vivid.exe\"\n\
            VALUE \"FileVersion\", \"1.0.0.0\"\n   VALUE \"ProductVersion\", \"1.0.0.0\"\n  END\n END\n\
          BLOCK \"VarFileInfo\"\n BEGIN\n  VALUE \"Translation\", 0x409, 1200\n END\nEND\n"
     );
@@ -64,7 +64,7 @@ fn branding(out: &std::path::Path) {
     std::fs::write(&rc_file, script).expect("the .rc is written into OUT_DIR");
     match std::process::Command::new(&rc).arg("/nologo").arg("/fo").arg(&res).arg(&rc_file).status() {
         Ok(s) if s.success() => println!("cargo:rustc-link-arg-bins={}", res.display()),
-        other => println!("cargo:warning=rc.exe failed ({other:?}): victory.exe keeps no name or icon of the game"),
+        other => println!("cargo:warning=rc.exe failed ({other:?}): vivid.exe keeps no name or icon of the game"),
     }
 }
 

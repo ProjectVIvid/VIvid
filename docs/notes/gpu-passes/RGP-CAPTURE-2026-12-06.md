@@ -1,7 +1,7 @@
 # Radeon GPU Profiler capture, RX 6750 XT (2026-12-06 23:17)
 
 Capture: `<RGP profiles>\victory-20261206-231713728.rgp`
-(210 MB; RGP 2.7.1.13, Radeon Developer Panel 3.5.1.13, default settings, victory.exe, a busy outdoor scene).
+(210 MB; RGP 2.7.1.13, Radeon Developer Panel 3.5.1.13, default settings, vivid.exe, a busy outdoor scene).
 Profile in use: the AMD block of `scripts\play-nvidia.ps1` as of commit b869f08.
 
 ## What RGP says

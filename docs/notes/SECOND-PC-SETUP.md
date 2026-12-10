@@ -11,7 +11,7 @@ each: the game's shaders the pipeline preload needs, too big for one file). Unzi
 `D:\Games\LNX-victory-main\VIctoryData\cache\pipelines\join-known-shaders.cmd` once: it joins the three
 parts into `known-shaders.bin`. Without the parts everything still runs, but the first session builds
 pipelines while you play (freezes) instead of before. The main zip gives `D:\Games\LNX-victory-main\LNX-victory-main` (VIctory,
-`LNX-VI.exe`, the built `victory.exe`), `D:\Games\LNX-victory-main\VIctoryData` (your keys and the
+`VIvid.exe`, the built `vivid.exe`), `D:\Games\LNX-victory-main\VIctoryData` (your keys and the
 pipeline lists the preload needs), and the handover files for Claude (`CLAUDE-HANDOFF.md`,
 `CLAUDE-PROMPT.txt`, this guide). The zip has no translated shaders, so the first start translates them
 all: expect a long first launch (let it run, and let its preload finish). Then go on with step 2 below.
@@ -25,7 +25,7 @@ place (`D:\Games`) so no paths change:
 
 | Copy | Size | Why |
 |---|---|---|
-| `D:\Games\LNX-victory-main\LNX-victory-main` | about 2.8 GB | VIctory, the launcher (`LNX-VI.exe`) and the built `target\release\victory.exe` |
+| `D:\Games\LNX-victory-main\LNX-victory-main` | about 2.8 GB | VIctory, the launcher (`VIvid.exe`) and the built `target\release\vivid.exe` |
 | `D:\Games\LNX-victory-main\VIctoryData\cache\shaders` | about 2 GB | translated shaders: saves a long first start (they fit the same game version) |
 | `D:\Games\LNX-victory-main\VIctoryData\bindings.ini` | tiny | your keyboard and mouse keys |
 | `D:\Games\LNX-victory-main\VIctoryData\cache\pipelines`, **without its `adapters` folder** | about 250 MB | the game's pipelines and the list of the ~2,000 it draws with: the first start's preload builds exactly those for the AMD driver, so they are not built in play (each one built in play is a 0.5-5 s freeze) |
@@ -34,7 +34,7 @@ place (`D:\Games`) so no paths change:
 Leave out of `VIctoryData`: `cache\cpu-mirrors` (temporary files), `cache\pipelines\adapters` (360 MB
 built by NVIDIA's driver: useless on AMD), and `logs`. Make the empty folder `VIctoryData\logs`.
 
-No Rust or build tools are needed on that PC: `victory.exe` is already built.
+No Rust or build tools are needed on that PC: `vivid.exe` is already built.
 
 **The old port on that PC: this one fully replaces it.** Claude on that PC removes the old port (its
 folder and its data folder) after showing you what it will delete. **The game files are never touched**:
@@ -53,7 +53,7 @@ anything holding `game_scarlett_master.exe` stays. Both launchers share one sett
 
 ## 3. First start
 
-1. Run `D:\Games\LNX-victory-main\LNX-victory-main\LNX-VI.exe`.
+1. Run `D:\Games\LNX-victory-main\LNX-victory-main\VIvid.exe`.
 2. In SETTINGS: game folder = wherever the game is on that PC (the folder with `game_scarlett_master.exe`).
    Remove any `VICTORY_HOME` line left by the old port and add the environment line
    `VICTORY_HOME=D:\Games\LNX-victory-main\VIctoryData`.

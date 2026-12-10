@@ -50,7 +50,7 @@ fn newer(tag: &str, have: &str) -> bool {
     numbers(tag) > numbers(have)
 }
 
-/// Puts LNX-VI in the Start menu (Windows search finds it there), pointing at this exe; done again when the
+/// Puts VIvid in the Start menu (Windows search finds it there), pointing at this exe; done again when the
 /// folder was moved. A shortcut that already points here is left alone.
 pub fn start_menu(game_dir: PathBuf) {
     std::thread::spawn(move || {
@@ -60,10 +60,10 @@ pub fn start_menu(game_dir: PathBuf) {
         // its icon: the game's logo, made into an .ico on this PC (no game art ships with the launcher)
         let icon = make_icon(&game_dir).map(|i| format!("$k.IconLocation = '{}'; ", q(&i))).unwrap_or_default();
         let ps = format!(
-            "$l = Join-Path ([Environment]::GetFolderPath('Programs')) 'LNX-VI.lnk'; $s = New-Object -ComObject WScript.Shell; \
+            "$l = Join-Path ([Environment]::GetFolderPath('Programs')) 'VIvid.lnk'; $s = New-Object -ComObject WScript.Shell; \
              if (Test-Path $l) {{ $t = $s.CreateShortcut($l).TargetPath; if ($t -and $t -ne '{me}' -and (Test-Path $t)) {{ exit }} }}; \
              $k = $s.CreateShortcut($l); $k.TargetPath = '{me}'; $k.WorkingDirectory = '{dir}'; \
-             $k.Description = 'LNX-VI launcher'; {icon}$k.Save()",
+             $k.Description = 'VIvid launcher'; {icon}$k.Save()",
             me = q(&me),
             dir = q(dir)
         );
@@ -71,11 +71,11 @@ pub fn start_menu(game_dir: PathBuf) {
     });
 }
 
-/// %LOCALAPPDATA%\LNX-VI\icon.ico from the game's logo (xbs_logo_480.png, else xbs_logo_150.png).
+/// %LOCALAPPDATA%\VIvid\icon.ico from the game's logo (xbs_logo_480.png, else xbs_logo_150.png).
 fn make_icon(game_dir: &Path) -> Option<PathBuf> {
     let src = [game_dir.join("xbs_logo_480.png"), game_dir.join("xbs_logo_150.png")].into_iter().find(|p| p.exists())?;
     let img = image::open(src).ok()?;
-    let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("LNX-VI");
+    let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("VIvid");
     std::fs::create_dir_all(&dir).ok()?;
     // One icon file with the sizes Windows asks for (16 to 256), each a PNG inside: with a single 256 px image
     // the Start menu and search drew a blank page.
@@ -132,7 +132,7 @@ fn upstream(root: &Path) -> Option<String> {
 /// The newest release on GitHub: its tag and the zip's URL (through curl, part of Windows 10 and 11).
 fn latest() -> Option<(String, String)> {
     let o = Command::new("curl.exe")
-        .args(["-s", "-L", "-H", "User-Agent: LNX-VI-launcher", &format!("https://api.github.com/repos/{REPO}/releases/latest")])
+        .args(["-s", "-L", "-H", "User-Agent: VIvid-launcher", &format!("https://api.github.com/repos/{REPO}/releases/latest")])
         .creation_flags(NO_WINDOW)
         .output()
         .ok()?;
@@ -197,10 +197,10 @@ pub fn check(root: PathBuf, s: Shared, ctx: eframe::egui::Context) {
 
 fn game_running() -> bool {
     Command::new("tasklist")
-        .args(["/FI", "IMAGENAME eq victory.exe", "/NH"])
+        .args(["/FI", "IMAGENAME eq vivid.exe", "/NH"])
         .creation_flags(NO_WINDOW)
         .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).contains("victory.exe"))
+        .map(|o| String::from_utf8_lossy(&o.stdout).contains("vivid.exe"))
         .unwrap_or(false)
 }
 
@@ -208,10 +208,10 @@ fn game_running() -> bool {
 /// launcher again. Its window stays open on an error, so the player sees what went wrong.
 fn after_exit(root: &Path, body: &str) -> std::io::Result<()> {
     let me = std::env::current_exe()?;
-    let script = std::env::temp_dir().join("lnx-vi-update.ps1");
+    let script = std::env::temp_dir().join("vivid-update.ps1");
     let text = format!(
         "$ErrorActionPreference = 'Stop'\n\
-         Write-Host 'LNX-VI update: waiting for the launcher to close...'\n\
+         Write-Host 'VIvid update: waiting for the launcher to close...'\n\
          Wait-Process -Id {pid} -ErrorAction SilentlyContinue\n\
          Set-Location -LiteralPath '{root}'\n\
          try {{\n{body}\n}} catch {{ Write-Host \"Update failed: $_\"; Read-Host 'Press Enter to close'; exit 1 }}\n\
@@ -255,7 +255,7 @@ pub fn start(root: PathBuf, s: Shared, ctx: eframe::egui::Context) {
                 return fail("The launcher did not build (the port did). Restart it by hand".into());
             }
             // the new launcher goes over this one once it has closed
-            let body = "Copy-Item -LiteralPath 'launcher\\target\\release\\launcher.exe' -Destination (Join-Path (Get-Location) 'LNX-VI.exe') -Force";
+            let body = "Copy-Item -LiteralPath 'launcher\\target\\release\\launcher.exe' -Destination (Join-Path (Get-Location) 'VIvid.exe') -Force";
             if let Err(e) = after_exit(&root, body) {
                 return fail(format!("Could not restart: {e}"));
             }
@@ -263,20 +263,20 @@ pub fn start(root: PathBuf, s: Shared, ctx: eframe::egui::Context) {
             set(&s, &ctx, |st| st.line = "Asking GitHub for the newest release…".into());
             let Some((tag, url)) = latest() else { return fail("Could not reach GitHub (offline?)".into()) };
             set(&s, &ctx, |st| st.line = format!("Downloading {tag}… (the launcher restarts when it is done)"));
-            let zip = std::env::temp_dir().join("lnx-vi-update.zip");
+            let zip = std::env::temp_dir().join("vivid-update.zip");
             let got = Command::new("curl.exe").args(["-s", "-L", "-o"]).arg(&zip).arg(&url).creation_flags(NO_WINDOW).status().is_ok_and(|s| s.success());
             if !got || std::fs::metadata(&zip).map(|m| m.len()).unwrap_or(0) < 1_000_000 {
                 return fail(format!("The download of {tag} failed. Try again, or get it from github.com/{REPO}/releases"));
             }
-            // unpacked aside, then its LNX-VI folder copied over this one; files that are not in the zip
+            // unpacked aside, then its folder copied over this one; files that are not in the zip
             // (nvidia-sdk, logs, the launcher's settings) stay
             let zip_s = zip.display().to_string().replace('\'', "''");
             let body = format!(
-                "$tmp = Join-Path $env:TEMP 'lnx-vi-update'\n\
+                "$tmp = Join-Path $env:TEMP 'vivid-update'\n\
                  if (Test-Path $tmp) {{ Remove-Item $tmp -Recurse -Force }}\n\
                  Expand-Archive -LiteralPath '{zip_s}' -DestinationPath $tmp -Force\n\
-                 $src = (Get-ChildItem $tmp -Recurse -Filter LNX-VI.exe | Select-Object -First 1).DirectoryName\n\
-                 if (-not $src) {{ throw 'no LNX-VI.exe in the zip' }}\n\
+                 $src = (Get-ChildItem $tmp -Recurse -Filter VIvid.exe | Select-Object -First 1).DirectoryName\n\
+                 if (-not $src) {{ throw 'no VIvid.exe in the zip' }}\n\
                  Copy-Item -Path (Join-Path $src '*') -Destination (Get-Location) -Recurse -Force\n\
                  Remove-Item $tmp -Recurse -Force; Remove-Item -LiteralPath '{zip_s}' -Force\n\
                  Write-Host 'Updated to {tag}.'"

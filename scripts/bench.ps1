@@ -137,7 +137,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$victory = Join-Path $root 'target\diag\victory.exe'
+$victory = Join-Path $root 'target\diag\vivid.exe'
 $invariant = [Globalization.CultureInfo]::InvariantCulture
 if ($Switches -isnot [hashtable]) {
     $table = @{}

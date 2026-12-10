@@ -1504,7 +1504,7 @@ mod tests {
     }
 
     /// The empty graphics root signature. Windows 10's own D3D12 refuses its
-    /// directly indexed heap flags (`E_INVALIDARG`) and only victory.exe
+    /// directly indexed heap flags (`E_INVALIDARG`) and only vivid.exe
     /// loads the Agility SDK, so there the test is skipped.
     fn empty_root(device: &ID3D12Device) -> Option<(ID3D12RootSignature, Arc<[u8]>)> {
         match root_signature(device, &[], &[], false) {

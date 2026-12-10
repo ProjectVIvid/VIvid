@@ -119,8 +119,8 @@ cargo clippy --workspace --all-targets --locked -- -D warnings      # CI gate 1
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings   # CI gate 2
 cargo test --workspace --locked                                     # CI gate 3 (no game data needed)
 
-cargo build --release --locked -p victory                           # target\release\victory.exe
-cargo build --locked --profile diag -p victory --features diagnostics   # target\diag\victory.exe
+cargo build --release --locked -p victory                           # target\release\vivid.exe
+cargo build --locked --profile diag -p victory --features diagnostics   # target\diag\vivid.exe
 
 cargo xtask policy            # asset policy over the tree
 cargo xtask policy --staged   # what the pre-commit hook runs

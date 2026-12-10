@@ -1,5 +1,5 @@
 # Packages a release of VIvid: VIvid-<Tag>.zip beside the repository, holding one folder with the launcher
-# (LNX-VI.exe), the port (target\release\victory.exe), its scripts, the default bindings and the docs. Nothing
+# (VIvid.exe), the port (target\release\vivid.exe), its scripts, the default bindings and the docs. Nothing
 # of the player's (VIctoryData: caches, logs, saves, keys), no NVIDIA/AMD/Microsoft files (the Get-*.cmd
 # scripts fetch those) and nothing of the game's. Build both first:
 #   cargo build --locked --release -p victory
@@ -14,7 +14,7 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 if (-not $Out) { $Out = Split-Path -Parent $repo }
 
-$victory = Join-Path $repo 'target\release\victory.exe'
+$victory = Join-Path $repo 'target\release\vivid.exe'
 $launcher = Join-Path $repo 'launcher\target\release\launcher.exe'
 foreach ($f in $victory, $launcher) {
     if (-not (Test-Path -LiteralPath $f)) { throw "Not built: $f" }
@@ -31,10 +31,10 @@ $stage = Join-Path ([System.IO.Path]::GetTempPath()) $name
 if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 New-Item -ItemType Directory -Path (Join-Path $stage 'target\release') -Force | Out-Null
 
-Copy-Item -LiteralPath $launcher -Destination (Join-Path $stage 'LNX-VI.exe')
-Copy-Item -LiteralPath $victory -Destination (Join-Path $stage 'target\release\victory.exe')
-# Everything a player runs or reads. Play-VIctory.cmd is left out: it starts the game from the folder
-# layout of the PC VIvid was tuned on (..\game, ..\VIctoryData); a player starts LNX-VI.exe instead.
+Copy-Item -LiteralPath $launcher -Destination (Join-Path $stage 'VIvid.exe')
+Copy-Item -LiteralPath $victory -Destination (Join-Path $stage 'target\release\vivid.exe')
+# Everything a player runs or reads. Play-VIvid.cmd is left out: it starts the game from the folder
+# layout of the PC VIvid was tuned on (..\game, ..\VIctoryData); a player starts VIvid.exe instead.
 $files = @('bindings.ini', 'README.md', 'LICENSE', 'victory.example.toml',
     'Get-AMD-FSR.cmd', 'Get-D3D12.cmd', 'Get-NVIDIA-DLSS.cmd', 'PLAY_FRAMEGEN.cmd', 'PLAY_FACES_FIX.cmd',
     'Play-MyRig.cmd', 'Run-Report.cmd')

@@ -198,7 +198,7 @@ public static class VictoryPreloadNative {
             if ($answer -ne 'Yes' -or $sync.Phase -ne 'preload') { return }
             $sync.Skipped = $true
             # `victory preload` is the launcher's child; /T takes the pipeline processes it started with it.
-            Get-CimInstance Win32_Process -Filter "ParentProcessId=$($sync.HostPid) AND Name='victory.exe'" -ErrorAction SilentlyContinue |
+            Get-CimInstance Win32_Process -Filter "ParentProcessId=$($sync.HostPid) AND Name='vivid.exe'" -ErrorAction SilentlyContinue |
                 ForEach-Object { & taskkill.exe /T /F /PID $_.ProcessId 2>&1 | Out-Null }
             $form.Invalidate()
         }

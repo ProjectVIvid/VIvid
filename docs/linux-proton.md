@@ -28,7 +28,7 @@ cargo xwin build --release --locked -p victory --target x86_64-pc-windows-msvc
 Microsoft's licence terms.
 
 The program is then at
-`target/x86_64-pc-windows-msvc/release/victory.exe`.
+`target/x86_64-pc-windows-msvc/release/vivid.exe`.
 
 ## Running
 
@@ -38,7 +38,7 @@ Use your own dump. Change the three paths to yours:
 env GAMEID=umu-default \
     WINEPREFIX="$HOME/Games/victory-prefix" \
     PROTONPATH="$HOME/.local/share/Steam/steamapps/common/Proton - Experimental" \
-    umu-run /path/to/victory.exe \
+    umu-run /path/to/vivid.exe \
     play /path/to/dump/game_scarlett_master.exe --dlss off --no-framegen-ready
 ```
 
@@ -163,7 +163,7 @@ these shaders.
 `Get-NVIDIA-DLSS.cmd` and the built-in download run Windows PowerShell, which
 a Proton prefix does not have. `scripts/get-nvidia-dlss.sh` does the same on
 Linux (curl and python3): it fetches NVIDIA's Streamline release from NVIDIA's
-GitHub and puts the eight files and NVIDIA's licences where `victory.exe`
+GitHub and puts the eight files and NVIDIA's licences where `vivid.exe`
 looks, `%LOCALAPPDATA%\victory\nvidia-sdk\Streamline\bin\x64` in the prefix.
 With the files there the launcher does not try to download them.
 
@@ -192,7 +192,7 @@ on stand-in textures and needs no game files:
   updater), though no downloaded plugins are loaded.
 
 Run under `umu-run`, the check's own lines did not reach the terminal;
-`umu-run cmd /c "C:\victory.exe upscaler-check --device > C:\check.txt 2>&1"`
+`umu-run cmd /c "C:\vivid.exe upscaler-check --device > C:\check.txt 2>&1"`
 writes them to a file. `VICTORY_STREAMLINE_DIR` takes the Windows path, for
 example `C:\users\steamuser\AppData\Local\victory\nvidia-sdk\Streamline\bin\x64`.
 
@@ -201,7 +201,7 @@ example `C:\users\steamuser\AppData\Local\victory\nvidia-sdk\Streamline\bin\x64`
 `scripts/get-mfg-unlocker.sh` fetches [MFG Unlocker](https://github.com/dashdogy/MFG-Unlocker)
 v1.7.2 into the prefix's `%LOCALAPPDATA%\victory\mfg-unlocker`, checked against
 the same SHA-256 values as `get-mfg-unlocker.ps1`. `upscaler-check` does not
-load the mod as `play` does, so for the check it was put beside `victory.exe`
+load the mod as `play` does, so for the check it was put beside `vivid.exe`
 as `winmm.dll` with `WINEDLLOVERRIDES='winmm=n,b'` (same setup as above,
 2026-11-28):
 
@@ -248,7 +248,7 @@ and the light was wrong. The shaders:
 
 A 64 MB thread stack did not help. vkd3d-proton master (`71cae091b`, the
 `d3d12.dll` and `d3d12core.dll` of its CI build) made all of them, about 1930
-pipelines, and the picture was right. The two files go beside `victory.exe`:
+pipelines, and the picture was right. The two files go beside `vivid.exe`:
 with Proton's `d3d12=n` override, the program's own folder is searched first.
 
 ### GPU hangs: Xid 13, Xid 109, then the game's watchdog
@@ -322,7 +322,7 @@ ENABLE_GAMESCOPE_WSI=1 VK_LOADER_LAYERS_ENABLE=VK_LAYER_FROG_gamescope_wsi_x86_6
 ### Restart after warm-up
 
 After the first start of a new build the layer restarts the game once. The
-restart is a PowerShell command (`Start-Sleep 3; & victory.exe play ...`); here
+restart is a PowerShell command (`Start-Sleep 3; & vivid.exe play ...`); here
 it never started the game again (Wine's `powershell.exe` is likely the reason,
 not checked), so to the player the game just ended. `--set
 VICTORY_WARMUP_RESTART=0` starts it without the restart; the frame rate after

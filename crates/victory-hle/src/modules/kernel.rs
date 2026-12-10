@@ -1818,9 +1818,9 @@ mod tests {
                     .collect::<Vec<_>>()
             }
         };
-        let some = title_argv("victory.exe", &["-skipToIIS".into(), "-x=1".into()]);
-        assert_eq!(read(&some), ["victory.exe", "-skipToIIS", "-x=1"]);
-        assert_eq!(read(&title_argv("victory.exe", &[])), ["victory.exe"]);
+        let some = title_argv("vivid.exe", &["-skipToIIS".into(), "-x=1".into()]);
+        assert_eq!(read(&some), ["vivid.exe", "-skipToIIS", "-x=1"]);
+        assert_eq!(read(&title_argv("vivid.exe", &[])), ["vivid.exe"]);
         // What the title is given: the same list every time.
         assert_eq!(__p___argc(), __p___argc());
         // SAFETY: as above.
@@ -1848,7 +1848,7 @@ mod tests {
                 args
             }
         };
-        let program = r"C:\Program Files\victory\victory.exe";
+        let program = r"C:\Program Files\victory\vivid.exe";
         #[rustfmt::skip]
         let args: Vec<String> = [
             "-skipToIIS", "", "a b", "say \"hi\"", r"C:\dir\", r"C:\dir with space\",
@@ -1860,7 +1860,7 @@ mod tests {
         let mut expected = vec![program.to_owned()];
         expected.extend(args.iter().cloned());
         assert_eq!(split(&w(&line)), expected, "{line}");
-        assert_eq!(command_line("victory.exe", &[]), "victory.exe");
+        assert_eq!(command_line("vivid.exe", &[]), "vivid.exe");
 
         // What the title is given: the same pointer every time, the same
         // list as argv, and nothing of ours.
@@ -1897,7 +1897,7 @@ mod tests {
         use windows_sys::Win32::Globalization::{
             CP_ACP, GetACP, MultiByteToWideChar, WideCharToMultiByte,
         };
-        let line = command_line(r"C:\victory.exe", &["-name=Zoë".into(), "日本".into()]);
+        let line = command_line(r"C:\vivid.exe", &["-name=Zoë".into(), "日本".into()]);
         let wide = w(&line);
         let narrow = host::ansi(&wide);
         let (mut expected, mut defaulted) = (vec![0u8; 256], 0);
@@ -1923,7 +1923,7 @@ mod tests {
             };
             assert_eq!(&back[..len as usize], wide, "round trip");
         }
-        let ascii = r#"C:\victory.exe -skipToIIS "a b""#;
+        let ascii = r#"C:\vivid.exe -skipToIIS "a b""#;
         assert_eq!(host::ansi(&w(ascii)).as_bytes(), ascii.as_bytes());
         assert_eq!(host::ansi(&w("a\0b")).as_bytes(), b"a");
     }

@@ -20,5 +20,5 @@ the code they explain. They describe measurements and findings; nothing here is 
 └─ game\          the game's own files (never committed; see docs/asset-policy.md)
 ```
 
-`Play-VIctory.cmd` finds `VIctoryData` and `game` beside this folder (`..\VIctoryData`, `..\game`), and
+`Play-VIvid.cmd` finds `VIctoryData` and `game` beside this folder (`..\VIctoryData`, `..\game`), and
 the launcher looks for `..\VIctoryData` beside its own folder, so the three can move together.
