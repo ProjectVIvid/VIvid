@@ -57,8 +57,9 @@ pub fn start_menu(game_dir: PathBuf) {
         let Ok(me) = std::env::current_exe() else { return };
         let Some(dir) = me.parent() else { return };
         let q = |p: &Path| p.display().to_string().replace('\'', "''");
-        // its icon: the game's logo, made into an .ico on this PC (no game art ships with the launcher)
-        let icon = make_icon(&game_dir).map(|i| format!("$k.IconLocation = '{}'; ", q(&i))).unwrap_or_default();
+        // its icon: VIvid's own, the one inside this exe (never the game's)
+        let _ = &game_dir;
+        let icon = format!("$k.IconLocation = '{},0'; ", q(&me));
         let ps = format!(
             "$l = Join-Path ([Environment]::GetFolderPath('Programs')) 'VIvid.lnk'; $s = New-Object -ComObject WScript.Shell; \
              if (Test-Path $l) {{ $t = $s.CreateShortcut($l).TargetPath; if ($t -and $t -ne '{me}' -and (Test-Path $t)) {{ exit }} }}; \

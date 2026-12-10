@@ -24,17 +24,6 @@ fn game_title(dir: &Path) -> Option<String> {
     Some(cfg.split("DefaultDisplayName=\"").nth(1).and_then(|r| r.split('"').next()).unwrap_or("Your game").to_string())
 }
 
-/// The game's own logo as a window icon, from the game folder (the same file name in every copy).
-fn game_icon(dir: &Path) -> Option<egui::IconData> {
-    if !setup::is_game_folder(dir) {
-        return None;
-    }
-    let p = [dir.join("xbs_logo_480.png"), dir.join("xbs_logo_150.png")].into_iter().find(|p| p.exists())?;
-    let i = image::open(p).ok()?.to_rgba8();
-    let i = image::imageops::resize(&i, 256, 256, image::imageops::FilterType::Lanczos3);
-    Some(egui::IconData { rgba: i.into_raw(), width: 256, height: 256 })
-}
-
 const XCL: &str = r"E:\XCL";
 const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -400,8 +389,7 @@ impl App {
         } else {
             None
         };
-        let icon = game_icon(&dir).unwrap_or_else(|| egui::IconData { rgba: vivid_icon::rgba(256), width: 256, height: 256 });
-        ctx.send_viewport_cmd(egui::ViewportCommand::Icon(Some(std::sync::Arc::new(icon))));
+
     }
 
     /// The files this PC still needs, once the PC is known.
@@ -1349,10 +1337,9 @@ fn update_log(ui: &mut egui::Ui, area: egui::Rect) {
     });
 }
 
-/// The window's icon at start: the game's logo once its folder is picked, else VIvid's mark.
+/// The window's (and taskbar's) icon: always VIvid's own mark, never the game's.
 fn window_icon() -> Option<egui::IconData> {
-    let dir = PathBuf::from(Config::load().game_dir);
-    Some(game_icon(&dir).unwrap_or_else(|| egui::IconData { rgba: vivid_icon::rgba(256), width: 256, height: 256 }))
+    Some(egui::IconData { rgba: vivid_icon::rgba(256), width: 256, height: 256 })
 }
 
 fn main() -> eframe::Result {
