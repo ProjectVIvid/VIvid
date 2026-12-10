@@ -261,56 +261,112 @@ $adapters = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinu
 $nvidiaCard = @($adapters | Where-Object { $_ -match 'NVIDIA' }).Count -gt 0
 $radeonCard = @($adapters | Where-Object { $_ -match 'Radeon' -and $_ -notmatch 'Radeon(\(TM\))? Graphics$|Vega \d+ Graphics' }).Count -gt 0
 $radeon = $radeonCard -and -not $nvidiaCard
+# The settings measured as wins on the owner's PCs (Ryzen 7 7700, 32 GB, RX 6750 XT and RTX 3060; the 16 GB PC
+# before it), which do not depend on the card: every profile gets them (2026-12-10), sized to this PC where they
+# depend on its processor or memory. The Radeon-only ones (no DLSS, PORT_CBV, the light estimate) stay below.
+$cpu = Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1
+$cores = if ($cpu.NumberOfCores) { [int]$cpu.NumberOfCores } else { 6 }
+$threads = if ($cpu.NumberOfLogicalProcessors) { [int]$cpu.NumberOfLogicalProcessors } else { 12 }
+# Pipelines made on as many threads as the processor has cores, which leaves the frame's own threads room
+# (8 on an 8-core Ryzen, measured there; 12 had been the default above 16 GB).
+if ($ramGb -gt 16.5) { $settings.VICTORY_PIPELINE_WORKERS = [string][math]::Max(4, $cores) }
+# One physical core kept for victory-submit and its wait for helpers spun for 0.5 ms (cores.rs: 20.2-20.5 fps
+# against 19.0-19.6 on an 8-core Ryzen); with fewer than 6 cores that core is worth more to the title.
+if ($cores -ge 6) { $settings.VICTORY_SUBMIT_CORE_ALONE = '1'; $settings.VICTORY_WAIT_SPIN = '500' }
+# The title's reverb, speaker convolutions and Opus decoding on its own audio thread: on workers they can finish a
+# block late and the sound went thin and far away (2026-12-04).
+$settings.VICTORY_DSP_WORKERS = '0'; $settings.VICTORY_APU_WORKERS = '0'
+# Full mouse and keyboard with keyboard prompts (keys in bindings.ini under VICTORY_HOME); a pad still works.
+$settings.VICTORY_MNK = '1'
+# Compares put off and narrowed, the process-memory census off, repainted textures looked at every frame: set on
+# both PCs measured (16 GB and 32 GB). The copies' CPU sides in shared memory (CARD_CPU_FILE=0: 15.8 / 15.2 fps
+# against 13.8 / 14.4) with the 0.9 GB more RAM it commits only above 16 GB.
+$settings.VICTORY_LAZY_COMPARE_MB = '64'; $settings.VICTORY_LAZY_NARROW = '1'
+$settings.VICTORY_PAINTED_EVERY = '1'; $settings.VICTORY_PROCESS_MEMORY = '0'
+if ($ramGb -gt 16.5) { $settings.VICTORY_CARD_CPU_FILE = '0' }
+# Threads for refreshes and the heaps' records: 10 of 16 measured better than the default 6 (below); five eighths
+# of the processor's threads, 4 to 10.
+$settings.VICTORY_WIDE_THREADS = [string][math]::Min(10, [math]::Max(4, [math]::Round($threads * 5 / 8)))
+# Borderless full screen at the screen's size (crates\victory-hle\src\modules\lifecycle.rs). The title asks for a
+# 1920x1080 window; on a 1920x1080 screen a framed window does not fit and was fitted to 1834x1032 (log, 2026-12-06),
+# so the picture was scaled down, and scaled up again when made full screen by hand. Alt+Enter goes back to a window.
+$settings.VICTORY_FULLSCREEN = '1'
+# Copies made small for want of room grow only into free ranges of the texture blocks that fit them, not into new
+# 64 MiB blocks past the budget (draw.rs `grow_in_holes`). Run of 2026-12-06 without it: the card at 101-103 % of
+# its 10.5 GB budget for 12 minutes, 1.5 GB free in the blocks' holes, 504,771 textures made small, plants flickering.
+# On test from 2026-12-06; to undo: -More VICTORY_GROW_IN_HOLES=0
+$settings.VICTORY_GROW_IN_HOLES = '1'
+# Kept (2026-12-06, the same point of two runs, minute 8): the card at 94 % of its budget against 101 %, 39,180
+# textures made small against 247,785, 102,774 slots shown neutral against 169,049, the same fps (22.7 / 22.8), less
+# plant flicker by the owner's eye.
+# Ten threads for refreshes and the heaps' records spread over several (shadow.rs `wide_threads`; three eighths
+# of 16, i.e. 6, by default). tune-rig, 2 rounds (2026-12-07): steady 24.8 / 24.9 fps against 24.7 / 24.5 / 24.7
+# with 6, the low (10th percentile of 5 s) 20.7 / 21.0 against 19.0 / 18.0 / 17.8, stutters 5.5 / 7.7 a minute
+# against 7.7 / 7.9 / 6.9; 8 threads no clear difference. (Sized to the processor above.)
+# The refreshes go to those threads 8 at a time (shadow.rs `wide_chunk`; one at a time by default): some 7,400 a
+# frame, 85 % of them finding nothing to copy. A/B 2026-12-10 at matched scene load (6,000-10,000 draws): refreshes
+# 15.3 ms a frame against 19.5, preparing 36.2 against 41.8, 18.1 fps against 16.6; at 3,000-6,000 draws 19.2
+# against 16.7. Only how the work is split changes, not what is copied. To undo: -More VICTORY_WIDE_CHUNK=1
+$settings.VICTORY_WIDE_CHUNK = '8'
+# The AVX2 shadow compare off (shadow.rs `diff_avx2`): tune-rig, 2 rounds (2026-12-07), steady 26.6 / 27.4 fps
+# without it against 27.5 / 27.4 / 27.3 with it, but stutters 4.3 / 4.7 a minute against 9.6 / 7.9 / 10.4: smoothness first.
+$settings.VICTORY_DIFF_AVX2 = '0'
+# The texture pass at most 12 ms a frame, not 24 (VICTORY_TEXTURE_STAGE_MS): tune-rig, 2 rounds (2026-12-08), the longest
+# frame 156 / 140 ms against 2729 / 283 / 362, steady 30.8 / 29.4 fps against 31.0 / 29.3 / 30.5, lows and stutters
+# the same. New areas' textures may sharpen a little later.
+$settings.VICTORY_TEXTURE_STAGE_MS = '12'
+# Console-style 30: every frame shown for exactly 6 refreshes of the 180 Hz screen (33.3 ms), no tearing
+# (VICTORY_PACE, which needs the swap chain's own queue). Owner's play test (2026-12-08, after e4e741a fixed the
+# refresh read as 12.1 ms): "smooth, keep it"; 86 % or more of the frames on time, a late one held a refresh longer.
+# Quiet cutscenes no longer go past 30. auto (2026-12-08): starts at the count nearest 30 a second (6 at 180 Hz)
+# and steps to 7 (25.7 fps) or 8 (22.5) when over a quarter of the frames are late, as driving at night (card
+# 30-35 ms, submitting thread ~39 ms: 6/33/39/44 ms frames juddered), back to 30 but never past it (host.rs
+# `fewest`; VICTORY_PACE_FASTER=1 lets it). Works on any refresh rate.
+# Not on by itself any more (2026-12-10): it is the launcher's FPS limit "30 (smooth)" (game_settings.rs), which
+# passes VICTORY_PACE=auto and VICTORY_PRESENT_QUEUE=1; by hand, -More VICTORY_PACE=auto,VICTORY_PRESENT_QUEUE=1.
+# The title's streaming budget lowered from the Series S's 3977 MB to 3200 MB (VICTORY_STREAM_BUDGET_MB, after
+# larp's pager; apps\victory\src\run.rs), its big categories in the same ratio. tune-rig, 2 rounds (2026-12-10):
+# steady 23.6 / 25.7 fps against 24.3 / 23.6 / 25.6, lows 22.9 / 23.4 against 22.4-23.0, and the longest frame
+# 418 / 626 ms against 3151 / 3595 / 3017: the seconds-long hitches gone. Textures may come in a level
+# lower a little more often. 2500 MB was not measured.
+# Measured against the Series S's own budget: only with -SeriesS.
+if ($SeriesS) { $settings.VICTORY_STREAM_BUDGET_MB = '3200' }
+# Kept (2026-12-06), over the 64 KiB places set above: small textures at multiples of 4 KiB, in blocks of their own
+# (VICTORY_POOL_SMALL_APART, on by default, which came after the black walls of mixed blocks). Kept off before for
+# two device losses on another AMD card (pool.rs `small_placement`) and trees flashing on an RTX card (play.rs).
+# Same point of two runs (minute 8; VICTORY_POOL_STATS): texture blocks 2,496 MB against 3,904 (39,093 small
+# textures in 453 MB), the card at 88 % of its budget against 93 %, 4,551 textures made small against 64,512,
+# 23.2 fps against 21.6; no device loss in 11 minutes, plants and trees looking the same by the owner's eye.
+$settings.VICTORY_POOL_SMALL = '1'
+# Kept (2026-12-06): a slot the title rewrites with a texture of the same kind elsewhere goes on showing the one it
+# showed until the new one's upload has run (descriptor\host.rs `kept_meanwhile`), not the neutral texture
+# (`checked`, the default, kept only 9,033 of 132,216 such rewrites and showed 123,383 neutral: the plants'
+# flashes). `checked` came for wrong textures shown until a late upload; with the card at 86-88 % uploads land
+# within frames. Run with it: 222,402 rewrites kept, none neutral, plants flickering less by the owner's eye, no
+# wrong textures seen.
+$settings.VICTORY_KEEP_SHOWN = '1'
+# Kept (2026-12-06), over the measured set above: the title's waits for shader writes kept as the title records
+# them (list.rs `uav_fold`, `wait_share`, draw.rs `quiet_waits`). Those three leave a wait out when nothing that
+# writes was seen since the last; they were measured on NVIDIA cards only. With slots no longer shown neutral,
+# plants still popped in and out on this RX 6750 XT: the title culls them on the card (CS_BatchCull*, arguments its
+# draws read), where a missing wait shows as exactly that. Run with them off: plants pop far less by the owner's
+# eye, the frame the same (median 40.3 ms against 39.9, p95 52.7 against 52.3), no draws dropped but the
+# ray-tracing passes left out on purpose. No fps to win back, so all three stay off.
+$settings.VICTORY_UAV_FOLD = '0'; $settings.VICTORY_WAIT_SHARE = '0'; $settings.VICTORY_QUIET_WAITS = '0'
 if ($radeon -and $ramGb -ge 24) {
     Write-Host 'Radeon with 24 GB of RAM or more: the AMD profile (no DLSS; the title''s own FidelityFX upscales).'
     # DLSS is NVIDIA's: not asked for on a Radeon unless -Dlss is given (the F1 menu's saved choice included).
     if (-not $PSBoundParameters.ContainsKey('Dlss') -and -not $hasSavedDlss) { $Dlss = 'off' }
-    $settings.VICTORY_POOL_SMALL = '0'; $settings.VICTORY_TEXTURE_CATCHUP = '1'; $settings.VICTORY_TEXTURE_STAGE_MS = '24'
-    $settings.VICTORY_CARD_ALL = '1'; $settings.VICTORY_UAV_FOLD = '1'; $settings.VICTORY_WAIT_SHARE = '1'
-    $settings.VICTORY_QUIET_WAITS = '1'; $settings.VICTORY_TABLE_SAME = '1'; $settings.VICTORY_TEXTURE_SOFT_MB = '3000'
+    # (POOL_SMALL=1 and TEXTURE_STAGE_MS=12, measured on this card, are set for every PC above.)
+    $settings.VICTORY_TEXTURE_CATCHUP = '1'
+    $settings.VICTORY_CARD_ALL = '1'; $settings.VICTORY_TABLE_SAME = '1'; $settings.VICTORY_TEXTURE_SOFT_MB = '3000'
     # CARD_CPU_FILE=0: the copies' CPU sides in shared memory the card copies from directly, not a file sent
     # through upload snapshots. Alternate release runs on the 16 GB PC (2026-12-04): steady 15.8 / 15.2 fps
     # against 13.8 / 14.4, submitting thread 53.7 / 53.2 ms against 56.6 / 54.8, no new picture warnings;
     # it commits ~0.9 GB more RAM, which 32 GB has room for. To undo: -More VICTORY_CARD_CPU_FILE=1
-    $settings.VICTORY_LAZY_COMPARE_MB = '64'; $settings.VICTORY_LAZY_NARROW = '1'; $settings.VICTORY_CARD_CPU_FILE = '0'
+    # (LAZY_COMPARE, CARD_CPU_FILE and the rest measured here are set for every PC below the Radeon settings.)
+    # The light estimate without stand-in reflections: ray tracing stays off on a Radeon.
     $settings.VICTORY_AMBIENT_SPECULAR = '0'; $settings.VICTORY_AMBIENT_AIR = '1'
-    $settings.VICTORY_PAINTED_EVERY = '1'; $settings.VICTORY_PROCESS_MEMORY = '0'
-    # Eight cores, sixteen threads: pipelines made on eight threads, not twelve, leave the frame's own threads room.
-    $settings.VICTORY_PIPELINE_WORKERS = '8'
-    # The frame waits for victory-submit there too: one physical core kept for it alone and its wait for helpers
-    # spun for 0.5 ms, as on 16 GB PCs above (cores.rs: 20.2-20.5 fps against 19.0-19.6 on an 8-core Ryzen).
-    $settings.VICTORY_SUBMIT_CORE_ALONE = '1'; $settings.VICTORY_WAIT_SPIN = '500'
-    # As on the 16 GB PCs above, which this block had missed (2026-12-06, Ryzen 7 7700 / RX 6750 XT / 32 GB):
-    # the title's reverb, speaker convolutions and Opus decoding on its own audio thread. On workers (the code's
-    # defaults, 1 and 2) they can finish a block late and the sound went thin and far away (2026-12-04).
-    $settings.VICTORY_DSP_WORKERS = '0'; $settings.VICTORY_APU_WORKERS = '0'
-    # Full mouse and keyboard with keyboard prompts (keys in bindings.ini under VICTORY_HOME); a pad still works.
-    $settings.VICTORY_MNK = '1'
-    # Borderless full screen at the screen's size (crates\victory-hle\src\modules\lifecycle.rs). The title asks for a
-    # 1920x1080 window; on a 1920x1080 screen a framed window does not fit and was fitted to 1834x1032 (log, 2026-12-06),
-    # so the picture was scaled down, and scaled up again when made full screen by hand. Alt+Enter goes back to a window.
-    $settings.VICTORY_FULLSCREEN = '1'
-    # Copies made small for want of room grow only into free ranges of the texture blocks that fit them, not into new
-    # 64 MiB blocks past the budget (draw.rs `grow_in_holes`). Run of 2026-12-06 without it: the card at 101-103 % of
-    # its 10.5 GB budget for 12 minutes, 1.5 GB free in the blocks' holes, 504,771 textures made small, plants flickering.
-    # On test from 2026-12-06; to undo: -More VICTORY_GROW_IN_HOLES=0
-    $settings.VICTORY_GROW_IN_HOLES = '1'
-    # Kept (2026-12-06, the same point of two runs, minute 8): the card at 94 % of its budget against 101 %, 39,180
-    # textures made small against 247,785, 102,774 slots shown neutral against 169,049, the same fps (22.7 / 22.8), less
-    # plant flicker by the owner's eye.
-    # Ten threads for refreshes and the heaps' records spread over several (shadow.rs `wide_threads`; three eighths
-    # of 16, i.e. 6, by default). tune-rig, 2 rounds (2026-12-07): steady 24.8 / 24.9 fps against 24.7 / 24.5 / 24.7
-    # with 6, the low (10th percentile of 5 s) 20.7 / 21.0 against 19.0 / 18.0 / 17.8, stutters 5.5 / 7.7 a minute
-    # against 7.7 / 7.9 / 6.9; 8 threads no clear difference.
-    $settings.VICTORY_WIDE_THREADS = '10'
-    # The refreshes go to those threads 8 at a time (shadow.rs `wide_chunk`; one at a time by default): some 7,400 a
-    # frame, 85 % of them finding nothing to copy. A/B 2026-12-10 at matched scene load (6,000-10,000 draws): refreshes
-    # 15.3 ms a frame against 19.5, preparing 36.2 against 41.8, 18.1 fps against 16.6; at 3,000-6,000 draws 19.2
-    # against 16.7. Only how the work is split changes, not what is copied. To undo: -More VICTORY_WIDE_CHUNK=1
-    $settings.VICTORY_WIDE_CHUNK = '8'
-    # The AVX2 shadow compare off (shadow.rs `diff_avx2`): tune-rig, 2 rounds (2026-12-07), steady 26.6 / 27.4 fps
-    # without it against 27.5 / 27.4 / 27.3 with it, but stutters 4.3 / 4.7 a minute against 9.6 / 7.9 / 10.4: smoothness first.
-    $settings.VICTORY_DIFF_AVX2 = '0'
     # Renderer port 5 (VICTORY_PORT_CBV=1, port_cbv.rs): constant buffers read as raw bytes. The AMD compiler made
     # the constant-buffer reads (cbufferLoadLegacy of heap CBVs) per-lane typed loads, ~120 VGPRs held through the
     # GI gather's march; raw reads become scalar loads. RGA gfx1031, all 32 CS_Gather_Classified variants: 256 VGPRs
@@ -318,24 +374,6 @@ if ($radeon -and $ramGb -ge 24) {
     # fps against 28.4 / 26.9 / 27.4, low 23.5 / 24.5 against 20.9-22.7, stutters 4.9 / 3.9 against 4.7-7.1; the
     # owner's play test: no new glitch, ~30 fps, 40 in quieter cutscenes.
     $settings.VICTORY_PORT_CBV = '1'
-    # The texture pass at most 12 ms a frame, not 24 (VICTORY_TEXTURE_STAGE_MS): tune-rig, 2 rounds (2026-12-08), the longest
-    # frame 156 / 140 ms against 2729 / 283 / 362, steady 30.8 / 29.4 fps against 31.0 / 29.3 / 30.5, lows and stutters
-    # the same. New areas' textures may sharpen a little later.
-    $settings.VICTORY_TEXTURE_STAGE_MS = '12'
-    # Console-style 30: every frame shown for exactly 6 refreshes of the 180 Hz screen (33.3 ms), no tearing
-    # (VICTORY_PACE, which needs the swap chain's own queue). Owner's play test (2026-12-08, after e4e741a fixed the
-    # refresh read as 12.1 ms): "smooth, keep it"; 86 % or more of the frames on time, a late one held a refresh longer.
-    # Quiet cutscenes no longer go past 30. auto (2026-12-08): starts at the count nearest 30 a second (6 at 180 Hz)
-    # and steps to 7 (25.7 fps) or 8 (22.5) when over a quarter of the frames are late, as driving at night (card
-    # 30-35 ms, submitting thread ~39 ms: 6/33/39/44 ms frames juddered), back to 30 but never past it (host.rs
-    # `fewest`; VICTORY_PACE_FASTER=1 lets it). Works on any refresh rate.
-    $settings.VICTORY_PACE = 'auto'; $settings.VICTORY_PRESENT_QUEUE = '1'
-    # The title's streaming budget lowered from the Series S's 3977 MB to 3200 MB (VICTORY_STREAM_BUDGET_MB, after
-    # larp's pager; apps\victory\src\run.rs), its big categories in the same ratio. tune-rig, 2 rounds (2026-12-10):
-    # steady 23.6 / 25.7 fps against 24.3 / 23.6 / 25.6, lows 22.9 / 23.4 against 22.4-23.0, and the longest frame
-    # 418 / 626 ms against 3151 / 3595 / 3017: the seconds-long hitches gone. Textures may come in a level
-    # lower a little more often. 2500 MB was not measured.
-    $settings.VICTORY_STREAM_BUDGET_MB = '3200'
     # Not VICTORY_DSTORAGE_STAGING_NEXT=1 (larp #1549's streaming bypass), alone or with VICTORY_DSTORAGE_WORKERS=12:
     # tune-rig, 2 rounds (2026-12-08), lows 22.5 / 22.4 and 23.5 / 22.8 against 22.6 / 21.9 / 21.7, the heavy-loading
     # stretches 15.0-15.4 fps against 9.5-17.3, stutters the same: no clear difference.
@@ -355,28 +393,6 @@ if ($radeon -and $ramGb -ge 24) {
     # 4.6 ms after the sending was waiting for the card, not the reset.
     # The memory line breaks the card's use down by kind once a second (resource.rs `breakdown`): a log line, no change.
     $settings.VICTORY_CARD_BREAKDOWN = '1'
-    # Kept (2026-12-06), over the 64 KiB places set above: small textures at multiples of 4 KiB, in blocks of their own
-    # (VICTORY_POOL_SMALL_APART, on by default, which came after the black walls of mixed blocks). Kept off before for
-    # two device losses on another AMD card (pool.rs `small_placement`) and trees flashing on an RTX card (play.rs).
-    # Same point of two runs (minute 8; VICTORY_POOL_STATS): texture blocks 2,496 MB against 3,904 (39,093 small
-    # textures in 453 MB), the card at 88 % of its budget against 93 %, 4,551 textures made small against 64,512,
-    # 23.2 fps against 21.6; no device loss in 11 minutes, plants and trees looking the same by the owner's eye.
-    $settings.VICTORY_POOL_SMALL = '1'
-    # Kept (2026-12-06): a slot the title rewrites with a texture of the same kind elsewhere goes on showing the one it
-    # showed until the new one's upload has run (descriptor\host.rs `kept_meanwhile`), not the neutral texture
-    # (`checked`, the default, kept only 9,033 of 132,216 such rewrites and showed 123,383 neutral: the plants'
-    # flashes). `checked` came for wrong textures shown until a late upload; with the card at 86-88 % uploads land
-    # within frames. Run with it: 222,402 rewrites kept, none neutral, plants flickering less by the owner's eye, no
-    # wrong textures seen.
-    $settings.VICTORY_KEEP_SHOWN = '1'
-    # Kept (2026-12-06), over the measured set above: the title's waits for shader writes kept as the title records
-    # them (list.rs `uav_fold`, `wait_share`, draw.rs `quiet_waits`). Those three leave a wait out when nothing that
-    # writes was seen since the last; they were measured on NVIDIA cards only. With slots no longer shown neutral,
-    # plants still popped in and out on this RX 6750 XT: the title culls them on the card (CS_BatchCull*, arguments its
-    # draws read), where a missing wait shows as exactly that. Run with them off: plants pop far less by the owner's
-    # eye, the frame the same (median 40.3 ms against 39.9, p95 52.7 against 52.3), no draws dropped but the
-    # ray-tracing passes left out on purpose. No fps to win back, so all three stay off.
-    $settings.VICTORY_UAV_FOLD = '0'; $settings.VICTORY_WAIT_SHARE = '0'; $settings.VICTORY_QUIET_WAITS = '0'
     # Not VICTORY_FSR_PATH=1 (the title's own FSR 4 at 1280x720, as a Series S picks it): tried 2026-12-06, the
     # picture much worse on this RX 6750 XT, frames blurring into each other with black smears (its temporal history
     # or motion vectors wrong through the translator). The known build's patches keep the Series X's own upscaler.
