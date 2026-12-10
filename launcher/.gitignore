@@ -1,0 +1,8 @@
+target/
+target-vi/
+assets/
+reference.txt
+launcher.cfg
+playtime.txt
+integrity.log
+Cargo.lock
