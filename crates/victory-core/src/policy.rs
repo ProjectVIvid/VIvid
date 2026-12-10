@@ -11,10 +11,19 @@ use std::path::{Component, Path, PathBuf};
 /// Marker file at the root of the source tree.
 pub const ROOT_MARKER: &str = ".victory-root";
 
+/// The folder this crate was compiled from, kept out of release builds made for others
+/// (`VICTORY_RELEASE_BUILD` set when building, as `scripts\make-release.ps1` does): that path is the
+/// building PC's own, and on any other PC it does not exist. The marker check below still finds a
+/// copy of the source tree.
+const COMPILED_CRATE_DIR: Option<&str> = match option_env!("VICTORY_RELEASE_BUILD") {
+    Some(_) => None,
+    None => Some(env!("CARGO_MANIFEST_DIR")),
+};
+
 /// The source tree this binary was compiled from.
-fn compiled_workspace_root() -> PathBuf {
+fn compiled_workspace_root() -> Option<PathBuf> {
     // crates/victory-core -> workspace root
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
+    COMPILED_CRATE_DIR.map(|dir| Path::new(dir).join("..").join(".."))
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -41,7 +50,7 @@ pub enum PolicyError {
 pub fn ensure_outside_repo(path: &Path) -> Result<(), PolicyError> {
     let resolved = resolve(path)?;
 
-    if let Ok(root) = std::fs::canonicalize(compiled_workspace_root())
+    if let Some(Ok(root)) = compiled_workspace_root().map(std::fs::canonicalize)
         && root.join(ROOT_MARKER).is_file()
         && resolved.starts_with(&root)
     {
@@ -136,7 +145,7 @@ mod tests {
 
     #[test]
     fn rejects_paths_inside_this_repo() {
-        let inside = compiled_workspace_root().join("cache").join("textures");
+        let inside = compiled_workspace_root().expect("tests are not release builds").join("cache").join("textures");
         assert!(matches!(
             ensure_outside_repo(&inside),
             Err(PolicyError::InsideRepo { .. })
@@ -147,7 +156,7 @@ mod tests {
 
     #[test]
     fn rejects_dotdot_escapes_back_into_repo() {
-        let root = compiled_workspace_root();
+        let root = compiled_workspace_root().expect("tests are not release builds");
         let path = root
             .join("crates")
             .join("..")
