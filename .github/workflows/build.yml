@@ -1,0 +1,77 @@
+# Builds VIvid on GitHub's Windows machines, so nothing has to be built on a player's or the owner's PC.
+# - every push to main and every pull request: the asset policy, the launcher's tests, both programs built
+#   and packaged as the release zip (a download on the run's page);
+# - a pushed tag (v0.2-vivid, ...): the same, then the release published with the zip and
+#   docs/releases/<tag>.md as its notes. The tag must equal RELEASE in launcher/src/update.rs.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust (the version rust-toolchain.toml names)
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            launcher -> target
+
+      - name: Asset policy (nothing of the game in the repository)
+        run: cargo xtask policy
+
+      - name: Launcher tests
+        working-directory: launcher
+        run: cargo test --locked --release
+
+      - name: Build both programs and package the zip
+        shell: pwsh
+        run: |
+          $release = (Select-String launcher/src/update.rs -Pattern 'pub const RELEASE: &str = "([^"]+)"').Matches[0].Groups[1].Value
+          $tag = if ('${{ github.ref_type }}' -eq 'tag') { '${{ github.ref_name }}' } else { $release }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          ./scripts/make-release.ps1 -Tag $tag -Out dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VIvid-${{ github.sha }}
+          path: dist/*.zip
+          retention-days: 14
+
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = '${{ github.ref_name }}'
+          $zip = (Get-ChildItem dist/*.zip).FullName
+          $notes = "docs/releases/$tag.md"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $zip --clobber
+          } elseif (Test-Path $notes) {
+            gh release create $tag $zip --title "VIvid $tag" --notes-file $notes
+          } else {
+            gh release create $tag $zip --title "VIvid $tag" --generate-notes
+          }

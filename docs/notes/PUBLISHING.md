@@ -1,6 +1,6 @@
-# Before making the repository public
+# Publishing
 
-The repository is private. Before it is made public:
+The repository is public (since 2026-12-10). Before anything is pushed:
 
 1. **The game never goes in.** Run `cargo xtask policy`: it must end in `asset policy: N files ok`.
    Captures, shader dumps, caches, logs and saves stay in `..\research` and `..\VIctoryData`, outside.
@@ -24,10 +24,19 @@ The repository is private. Before it is made public:
 
 ## A release
 
-1. Set `RELEASE` in `launcher/src/update.rs` to the new tag (for example `v0.2-vivid`) and commit.
-2. Build: `cargo build --locked --release -p victory`, then `cd launcher; cargo build --release`.
-3. Package with `powershell -File scripts\make-release.ps1 -Tag v0.2-vivid`: it makes `VIvid-v0.2-vivid.zip`
-   beside the repository, with the launcher, the port and its scripts, and no data of yours.
-4. Create the release on GitHub with that tag and attach the zip. A player's UPDATE downloads the first
-   `.zip` of the newest release and unpacks it over their folder; their logs, saves, keys and NVIDIA/AMD
-   files are not in the zip and stay.
+GitHub Actions builds and publishes it (`.github/workflows/build.yml`); nothing is built by hand.
+
+1. Set `RELEASE` in `launcher/src/update.rs` to the new tag (for example `v0.2-vivid`).
+2. Write the release notes as `docs/releases/v0.2-vivid.md` (what is new, then the known issues).
+3. Commit, push, then push the tag:
+   ```powershell
+   git tag v0.2-vivid
+   git push origin v0.2-vivid
+   ```
+   The workflow checks the asset policy, runs the launcher's tests, builds both programs with no path of the
+   building machine in them (`scripts\make-release.ps1`), and publishes the release with the zip and the notes.
+   A player's UPDATE downloads the first `.zip` of the newest release and unpacks it over their folder; their
+   logs, saves, keys and NVIDIA/AMD files are not in the zip and stay.
+
+Every push to `main` builds the same zip too, as a download on the run's page (Actions tab), to try before
+a release. `scripts\make-release.ps1 -Tag <RELEASE>` still makes it locally when needed.
