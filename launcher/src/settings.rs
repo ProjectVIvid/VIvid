@@ -59,11 +59,13 @@ pub struct Config {
     pub auto_update: bool,
     /// Show the PowerShell window with the run's log while the game runs (off: it runs hidden; the log file is written either way)
     pub show_console: bool,
+    /// The first-run setup was finished (or skipped) on this PC
+    pub setup_done: bool,
 }
 
 impl Config {
     pub fn load() -> Config {
-        let mut c = Config { game_dir: DEFAULT_GAME.into(), launch_args: String::new(), env: String::new(), name: "Player".into(), auto_update: portable().is_none(), show_console: false };
+        let mut c = Config { game_dir: DEFAULT_GAME.into(), launch_args: String::new(), env: String::new(), name: "Player".into(), auto_update: portable().is_none(), show_console: false, setup_done: false };
         if let Ok(t) = std::fs::read_to_string(home("launcher.cfg")) {
             for line in t.lines() {
                 if let Some((k, v)) = line.split_once('=') {
@@ -74,6 +76,7 @@ impl Config {
                         "name" => c.name = v.trim().into(),
                         "auto_update" => c.auto_update = v.trim() != "0",
                         "show_console" => c.show_console = v.trim() == "1",
+                        "setup_done" => c.setup_done = v.trim() == "1",
                         _ => {}
                     }
                 }
@@ -87,8 +90,8 @@ impl Config {
 
     pub fn save(&self) {
         let t = format!(
-            "game_dir = {}\nlaunch_args = {}\nenv = {}\nname = {}\nauto_update = {}\nshow_console = {}\n",
-            self.game_dir, self.launch_args, self.env, self.name, u8::from(self.auto_update), u8::from(self.show_console)
+            "game_dir = {}\nlaunch_args = {}\nenv = {}\nname = {}\nauto_update = {}\nshow_console = {}\nsetup_done = {}\n",
+            self.game_dir, self.launch_args, self.env, self.name, u8::from(self.auto_update), u8::from(self.show_console), u8::from(self.setup_done)
         );
         let _ = std::fs::write(home("launcher.cfg"), t);
     }
@@ -411,7 +414,7 @@ pub fn move_job(src: PathBuf, dest_parent: PathBuf, job: SharedJob, ctx: egui::C
 }
 
 /// An outlined capsule button, right edge at `right`. Returns its left edge and whether it was clicked.
-fn ghost(ui: &mut egui::Ui, right: f32, cy: f32, text: &str, enabled: bool) -> (f32, bool) {
+pub fn ghost(ui: &mut egui::Ui, right: f32, cy: f32, text: &str, enabled: bool) -> (f32, bool) {
     let col = if enabled { Color32::WHITE } else { Color32::from_rgb(105, 105, 110) };
     let g = ui.painter().layout_no_wrap(tracked(text), bold(9.5), col);
     let w = g.size().x + 40.0;
@@ -428,7 +431,7 @@ fn ghost(ui: &mut egui::Ui, right: f32, cy: f32, text: &str, enabled: bool) -> (
 }
 
 /// A checkbox like the original's: an orange square with a tick. Returns true when clicked.
-fn tick(ui: &mut egui::Ui, right: f32, cy: f32, on: bool, enabled: bool) -> bool {
+pub fn tick(ui: &mut egui::Ui, right: f32, cy: f32, on: bool, enabled: bool) -> bool {
     let rect = egui::Rect::from_center_size(egui::pos2(right - 8.0, cy), Vec2::splat(16.0));
     let resp = ui.interact(rect.expand(6.0), egui::Id::new(("tick", cy as i32)), egui::Sense::click());
     let p = ui.painter();
@@ -497,9 +500,7 @@ pub fn update_job(out: Arc<Mutex<String>>, ctx: egui::Context) {
     });
 }
 
-const PAGES: [&str; 4] = ["General", "Account information", "Updates", "Legal"];
-
-fn short(path: &str, n: usize) -> String {
+pub fn short(path: &str, n: usize) -> String {
     if path.chars().count() <= n {
         path.to_string()
     } else {
@@ -509,46 +510,6 @@ fn short(path: &str, n: usize) -> String {
 }
 
 impl App {
-    pub fn settings_sidebar(&mut self, ui: &mut egui::Ui) {
-        let grey = Color32::from_rgb(160, 160, 166);
-        ui.painter().text(egui::pos2(31.0, 100.0), egui::Align2::LEFT_CENTER, "Launcher settings", bold(11.5), Color32::WHITE);
-        for (i, name) in PAGES.iter().enumerate() {
-            let y = 130.0 + 24.0 * i as f32;
-            let r = egui::Rect::from_min_size(egui::pos2(0.0, y - 11.0), Vec2::new(222.0, 22.0));
-            let resp = ui.interact(r, egui::Id::new(("page", i)), egui::Sense::click());
-            if resp.clicked() {
-                self.page = i;
-            }
-            let c = if self.page == i { Color32::WHITE } else if resp.hovered() { Color32::from_rgb(220, 220, 224) } else { grey };
-            ui.painter().text(egui::pos2(31.0, y), egui::Align2::LEFT_CENTER, *name, FontId::proportional(10.5), c);
-        }
-        ui.painter().text(egui::pos2(31.0, 250.0), egui::Align2::LEFT_CENTER, "My installed games", bold(11.5), Color32::WHITE);
-        let entries: Vec<(&Option<TextureHandle>, &str)> = std::iter::once((&self.game_icon, TITLE.as_str())).chain(self.extra.iter().map(|e| (&e.icon, e.def.name))).collect();
-        let mut pick = None;
-        for (i, (icon, name)) in entries.into_iter().enumerate() {
-            let top = 270.0 + 32.0 * i as f32;
-            let r = egui::Rect::from_min_size(egui::pos2(0.0, top), Vec2::new(222.0, 26.0));
-            if ui.interact(r, egui::Id::new(("page-game", i)), egui::Sense::click()).clicked() {
-                pick = Some(i);
-            }
-            let on = self.page == 4 && self.game == i;
-            if on {
-                ui.painter().rect_filled(egui::Rect::from_min_size(egui::pos2(0.0, top), Vec2::new(3.0, 26.0)), 0.0, ORANGE);
-            }
-            if let Some(t) = icon {
-                let s = t.size_vec2();
-                let r = egui::Rect::from_center_size(egui::pos2(42.0, top + 13.0), Vec2::new(26.0, 26.0 * s.y / s.x));
-                ui.painter().image(t.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
-            }
-            let col = if on { Color32::WHITE } else { grey };
-            ui.painter().text(egui::pos2(70.0, top + 13.0), egui::Align2::LEFT_CENTER, name, FontId::proportional(10.5), col);
-        }
-        if let Some(i) = pick {
-            self.game = i;
-            self.page = 4;
-        }
-    }
-
     /// One row: title and description on the left; the caller draws the control on the right.
     fn row(&self, ui: &egui::Ui, x0: f32, x1: f32, y: f32, title: &str, desc: &str) {
         let p = ui.painter();
@@ -557,6 +518,7 @@ impl App {
         p.line_segment([egui::pos2(x0, y + 43.0), egui::pos2(x1, y + 43.0)], Stroke::new(1.0, Color32::from_rgb(52, 52, 56)));
     }
 
+    /// SETTINGS: one page, one row per thing.
     pub fn settings_content(&mut self, ui: &mut egui::Ui, full: egui::Rect, side: f32) {
         let (x0, x1) = (full.min.x + side + 56.0, full.max.x - 56.0);
         let ctx = ui.ctx().clone();
@@ -566,206 +528,156 @@ impl App {
         if let Some(d) = moved {
             self.cfg.game_dir = d;
             self.cfg.save();
+            self.load_art(&ctx);
         }
-        let top = 84.0;
-        match self.page {
-            4 if self.game >= 1 => {
-                // the other games are not run by the emulator: the launcher shows where they are, opens the
-                // folder and, for a Steam install, asks Steam to verify the files
-                let def = self.extra[self.game - 1].def;
-                let dir = def.dir;
-                let found = Path::new(dir).exists();
-                self.row(ui, x0, x1, top, "Game location", &short(dir, 70));
-                ghost(ui, x1, top + 22.0, "BROWSE", false);
-                let y = top + 44.0;
-                self.row(ui, x0, x1, y, "View installation folder", if found { "Open the directory where this title is installed" } else { "Folder not found" });
-                if ghost(ui, x1, y + 22.0, "OPEN", found).1 {
-                    let _ = Command::new("explorer.exe").arg(dir).spawn();
-                }
-                let y = top + 88.0;
-                match def.validate {
-                    Some(url) => {
-                        self.row(ui, x0, x1, y, "Verify game file integrity", "Steam checks the files and re-downloads anything missing");
-                        if ghost(ui, x1, y + 22.0, "VERIFY INTEGRITY", true).1 {
-                            let _ = Command::new("cmd").args(["/C", "start", "", url]).creation_flags(0x0800_0000).spawn();
-                        }
-                    }
-                    None => {
-                        self.row(ui, x0, x1, y, "Verify game file integrity", "Not available for this title");
-                        ghost(ui, x1, y + 22.0, "VERIFY INTEGRITY", false);
-                    }
-                }
-                let y = top + 132.0;
-                self.row(ui, x0, x1, y, "Move game files", "Move the folder yourself, then update its path in the launcher");
-                ghost(ui, x1, y + 22.0, "MOVE INSTALLATION", false);
-                let y = top + 176.0;
-                self.row(ui, x0, x1, y, "Uninstall game", "Not available: the launcher never deletes your game");
-                ghost(ui, x1, y + 22.0, "UNINSTALL", false);
-            }
-            4 => {
-                let dir = self.cfg.game_dir.clone();
-                // auto update + cloud saves (the cloud box is only for show)
-                let upd = self.update.lock().unwrap().clone();
-                let desc = if upd.is_empty() { "Pull the latest VIvid and rebuild the port at every start".to_string() } else { upd };
-                self.row(ui, x0, x1, top, "Enable automatic updates", &desc);
-                if tick(ui, x1, top + 22.0, self.cfg.auto_update, true) {
-                    self.cfg.auto_update = !self.cfg.auto_update;
-                    self.cfg.save();
-                    if self.cfg.auto_update {
-                        update_job(self.update.clone(), ctx.clone());
-                    }
-                }
-                // UPDATE: the newest LNX-victory (release zip, or source pulled and built), then a restart
-                let st = self.port_update.lock().unwrap().clone();
-                let line = if st.line.is_empty() { format!("This is {}. CHECK looks for a newer one", crate::update::RELEASE) } else { st.line.clone() };
-                self.row(ui, x0, x1, top + 44.0, "Update the port", &line);
-                let root = portable().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(PORT_DIR));
-                let label = if st.newer.is_some() { "UPDATE" } else { "CHECK" };
-                if ghost(ui, x1, top + 66.0, label, !st.busy && !running).1 {
-                    if st.newer.is_some() {
-                        crate::update::start(root, self.port_update.clone(), ctx.clone());
-                    } else {
-                        crate::update::check(root, self.port_update.clone(), ctx.clone());
-                    }
-                }
-                // 0 location
-                self.row(ui, x0, x1, top + 88.0, "Game location", &short(&dir, 70));
-                let (_, c) = ghost(ui, x1, top + 110.0, "BROWSE", !running);
-                if c {
-                    if let Some(d) = rfd::FileDialog::new().set_directory(&dir).pick_folder() {
-                        self.cfg.game_dir = d.to_string_lossy().into_owned();
-                        self.cfg.save();
-                        self.job.lock().unwrap().message = "Game folder set. Press VERIFY INTEGRITY to check it against the reference copy.".into();
-                    }
-                }
-                // 1 view folder
-                let y = top + 132.0;
-                self.row(ui, x0, x1, y, "View installation folder", "Open the directory where this title is installed");
-                if ghost(ui, x1, y + 22.0, "OPEN", true).1 {
-                    let _ = Command::new("explorer.exe").arg(&dir).spawn();
-                }
-                // 2 verify
-                let y = top + 176.0;
-                self.row(ui, x0, x1, y, "Verify game file integrity", "Check every file against the reference copy (exact same version, nothing changed)");
-                let (_, c) = ghost(ui, x1, y + 22.0, "VERIFY INTEGRITY", !running);
-                if c {
-                    verify_job(PathBuf::from(&dir), self.job.clone(), ctx.clone());
-                }
-                // 3 move
-                let y = top + 220.0;
-                if let Some(dest) = self.confirm_move.clone() {
-                    self.row(ui, x0, x1, y, "Move game files", &format!("Move to {} ? Launch scripts are updated; originals are kept.", short(&dest.to_string_lossy(), 46)));
-                    let (left, yes) = ghost(ui, x1, y + 22.0, "CONFIRM", !running);
-                    let (_, no) = ghost(ui, left - 10.0, y + 22.0, "CANCEL", true);
-                    if yes {
-                        self.confirm_move = None;
-                        move_job(PathBuf::from(&dir), dest, self.job.clone(), ctx.clone());
-                    } else if no {
-                        self.confirm_move = None;
-                    }
-                } else {
-                    self.row(ui, x0, x1, y, "Move game files", "Relocate this game's files to a new location on your PC");
-                    if ghost(ui, x1, y + 22.0, "MOVE INSTALLATION", !running).1 {
-                        let start = Path::new(&dir).parent().map(Path::to_path_buf).unwrap_or_default();
-                        if let Some(d) = rfd::FileDialog::new().set_directory(start).pick_folder() {
-                            self.confirm_move = Some(d);
-                        }
-                    }
-                }
-                // 4 the debug console
-                let y = top + 264.0;
-                self.row(ui, x0, x1, y, "Show debug console", "Open a window with the live log while playing (the log file is written either way)");
-                if tick(ui, x1, y + 22.0, self.cfg.show_console, true) {
-                    self.cfg.show_console = !self.cfg.show_console;
-                    self.cfg.save();
-                }
-                // 5 launch arguments
-                let y = top + 308.0;
-                self.row(ui, x0, x1, y, "Launch arguments", "Added to the profile's: -WarmAll, -NoFG, VICTORY_MNK=1 ... (spaces between). Yours win");
-                let r = egui::Rect::from_min_max(egui::pos2(x1 - 260.0, y + 6.0), egui::pos2(x1, y + 38.0));
-                let changed = ui
-                    .scope_builder(egui::UiBuilder::new().max_rect(r), |ui| {
-                        ui.add_sized(r.size(), egui::TextEdit::singleline(&mut self.cfg.launch_args).hint_text("e.g. -WarmAll VICTORY_MNK=1").vertical_align(egui::Align::Center)).changed()
-                    })
-                    .inner;
-                if changed {
-                    self.cfg.save();
-                }
-                // 6 runtime
-                let y = top + 352.0;
-                let secs = PLAYTIME.load(Ordering::Relaxed);
-                self.row(ui, x0, x1, y, "Application runtime", "Time this game has run through the launcher");
-                ui.painter().text(egui::pos2(x1, y + 22.0), egui::Align2::RIGHT_CENTER, format!("{}h {}m", secs / 3600, secs % 3600 / 60), FontId::proportional(12.5), Color32::WHITE);
-                // job status
-                let (msg, done, total) = {
-                    let j = self.job.lock().unwrap();
-                    (j.message.clone(), j.done, j.total)
-                };
-                if !msg.is_empty() {
-                    ui.painter().text(egui::pos2(x0, full.max.y - 26.0), egui::Align2::LEFT_CENTER, msg, FontId::proportional(11.0), Color32::from_rgb(235, 225, 240));
-                }
-                if running && total > 0 {
-                    let bar = egui::Rect::from_min_max(egui::pos2(x0, full.max.y - 44.0), egui::pos2(x1, full.max.y - 38.0));
-                    gradient_bar(ui.painter(), bar, done as f32 / total as f32);
-                }
-                if running {
-                    ctx.request_repaint_after(std::time::Duration::from_millis(250));
-                }
-            }
-            0 => {
-                self.row(ui, x0, x1, top, "Default launch profile", "The profile PLAY uses. Click to change");
-                let name = self.profiles[self.chosen].name.clone();
-                if ghost(ui, x1, top + 22.0, &name.to_uppercase(), true).1 {
-                    self.chosen = (self.chosen + 1) % self.profiles.len();
-                }
-                self.row(ui, x0, x1, top + 44.0, "Logs", "Open the folder with the emulator's run logs");
-                if ghost(ui, x1, top + 66.0, "OPEN", true).1 {
-                    let _ = Command::new("explorer.exe").arg(if portable().is_some() { PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join(r"victory\logs") } else { PathBuf::from(r"E:\XCL\logs") }).spawn();
-                }
-                self.row(ui, x0, x1, top + 88.0, "Shader cache", "Warm it with the same switches as the chosen profile, with the game closed");
-                if ghost(ui, x1, top + 110.0, "WARM CACHE", true).1 {
-                    let p = self.profiles[self.chosen].clone();
-                    if p.warm.is_empty() {
-                        self.status = "This profile has no warm script".into();
-                    } else {
-                        self.run_script(&p.warm, &p.warm_args);
-                    }
-                }
-            }
-            1 => {
-                self.row(ui, x0, x1, top, "Display name", "Shown on the profile at the top right");
-                let r = egui::Rect::from_min_max(egui::pos2(x1 - 260.0, top + 6.0), egui::pos2(x1, top + 38.0));
-                let changed = ui
-                    .scope_builder(egui::UiBuilder::new().max_rect(r), |ui| ui.add_sized(r.size(), egui::TextEdit::singleline(&mut self.cfg.name).vertical_align(egui::Align::Center)).changed())
-                    .inner;
-                if changed {
-                    self.cfg.save();
-                }
-                self.row(ui, x0, x1, top + 44.0, "Account", "A local profile. There is no online account");
-            }
-            2 => {
-                self.row(ui, x0, x1, top, "Launcher version", "This launcher is not updated online");
-                ui.painter().text(egui::pos2(x1, top + 22.0), egui::Align2::RIGHT_CENTER, env!("CARGO_PKG_VERSION"), FontId::proportional(12.5), Color32::WHITE);
-                let found = Path::new(EMULATOR).exists();
-                self.row(ui, x0, x1, top + 44.0, "Emulator", &short(EMULATOR, 70));
-                ui.painter().text(egui::pos2(x1, top + 66.0), egui::Align2::RIGHT_CENTER, if found { "Found" } else { "Not found" }, FontId::proportional(12.5), Color32::WHITE);
-            }
-            _ => {
-                let text = "LNX launcher: a private, unofficial tool for personal use on this PC.
+        let dir = self.cfg.game_dir.clone();
+        let have_game = crate::setup::is_game_folder(Path::new(&dir));
+        let mut y = 84.0;
+        let step = 44.0;
 
-- Not affiliated with, endorsed by or connected to the title's publisher, Microsoft, NVIDIA,
-  AMD or any other company. All trademarks and game art belong to their owners.
-- It includes no game files. You need your own legally obtained copy of the game; the pictures shown here
-  are read from that copy on your PC at start and are never copied or shared.
-- It only starts compatibility layers (\"ports\") built on this PC. Those are third-party open-source projects
-  (GPL-3.0) with their own authors and licenses; LNX-victory credits each fork it takes code from.
-- No online play, no cheats for online modes, no piracy: do not use it to get around protections or to
-  share copyrighted content.
-- Provided as is, without any warranty. Running console code through a port can crash, hang or corrupt saves:
-  keep backups. You use it at your own risk.";
-                ui.painter().text(egui::pos2(x0, top + 20.0), egui::Align2::LEFT_TOP, text, FontId::proportional(11.5), Color32::from_rgb(200, 200, 206));
+        // the game folder
+        self.row(ui, x0, x1, y, "Game folder", &if dir.is_empty() { "Not picked yet".to_string() } else { short(&dir, 70) });
+        let (left, browse) = ghost(ui, x1, y + 22.0, "BROWSE", !running);
+        if ghost(ui, left - 10.0, y + 22.0, "OPEN", have_game).1 {
+            let _ = Command::new("explorer.exe").arg(&dir).spawn();
+        }
+        if browse {
+            self.pick_game_folder(&ctx);
+        }
+        y += step;
+
+        // verify
+        self.row(ui, x0, x1, y, "Verify game files", "Check every file against the reference copy (exact same version, nothing changed)");
+        if ghost(ui, x1, y + 22.0, "VERIFY", !running && have_game).1 {
+            verify_job(PathBuf::from(&dir), self.job.clone(), ctx.clone());
+        }
+        y += step;
+
+        // move
+        if let Some(dest) = self.confirm_move.clone() {
+            self.row(ui, x0, x1, y, "Move game files", &format!("Move to {} ? The originals are kept.", short(&dest.to_string_lossy(), 46)));
+            let (left, yes) = ghost(ui, x1, y + 22.0, "CONFIRM", !running);
+            let (_, no) = ghost(ui, left - 10.0, y + 22.0, "CANCEL", true);
+            if yes {
+                self.confirm_move = None;
+                move_job(PathBuf::from(&dir), dest, self.job.clone(), ctx.clone());
+            } else if no {
+                self.confirm_move = None;
+            }
+        } else {
+            self.row(ui, x0, x1, y, "Move game files", "Copy the game to another folder or drive and use it from there");
+            if ghost(ui, x1, y + 22.0, "MOVE", !running && have_game).1 {
+                let start = Path::new(&dir).parent().map(Path::to_path_buf).unwrap_or_default();
+                if let Some(d) = rfd::FileDialog::new().set_directory(start).pick_folder() {
+                    self.confirm_move = Some(d);
+                }
             }
         }
-        let _ = Write::flush(&mut std::io::sink());
+        y += step;
+
+        // the profile
+        let name = self.profiles[self.chosen].name.clone();
+        self.row(ui, x0, x1, y, "Game settings", &format!("{} (the first one is picked for this PC)", short(&name, 70)));
+        if ghost(ui, x1, y + 22.0, "CHANGE", self.profiles.len() > 1).1 {
+            self.chosen = (self.chosen + 1) % self.profiles.len();
+        }
+        y += step;
+
+        // launch arguments
+        self.row(ui, x0, x1, y, "Launch arguments", "Added to the settings above: -WarmAll, -NoFG, VICTORY_...=1 (spaces between). Yours win");
+        let r = egui::Rect::from_min_max(egui::pos2(x1 - 260.0, y + 6.0), egui::pos2(x1, y + 38.0));
+        let changed = ui
+            .scope_builder(egui::UiBuilder::new().max_rect(r), |ui| {
+                ui.add_sized(r.size(), egui::TextEdit::singleline(&mut self.cfg.launch_args).hint_text("e.g. -WarmAll").vertical_align(egui::Align::Center)).changed()
+            })
+            .inner;
+        if changed {
+            self.cfg.save();
+        }
+        y += step;
+
+        // the debug console
+        self.row(ui, x0, x1, y, "Show the log window", "A window with the live log while playing (the log file is written either way)");
+        if tick(ui, x1, y + 22.0, self.cfg.show_console, true) {
+            self.cfg.show_console = !self.cfg.show_console;
+            self.cfg.save();
+        }
+        y += step;
+
+        // logs and the shader cache
+        self.row(ui, x0, x1, y, "Logs and shader cache", "Open the run logs, or build every shader ahead (about 20 minutes, the game closes when done)");
+        let (left, warm) = ghost(ui, x1, y + 22.0, "WARM CACHE", true);
+        if ghost(ui, left - 10.0, y + 22.0, "OPEN LOGS", true).1 {
+            let logs = if portable().is_some() { crate::card::victory_home().join("logs") } else { PathBuf::from(r"E:\XCL\logs") };
+            let _ = std::fs::create_dir_all(&logs);
+            let _ = Command::new("explorer.exe").arg(logs).spawn();
+        }
+        if warm {
+            let p = self.profiles[self.chosen].clone();
+            if p.warm.is_empty() {
+                self.status = "These settings have no warm-up".into();
+            } else {
+                self.run_script(&p.warm, &p.warm_args);
+            }
+        }
+        y += step;
+
+        // updates
+        if let Some(root) = portable().map(Path::to_path_buf) {
+            let st = self.port_update.lock().unwrap().clone();
+            let line = if st.line.is_empty() { format!("This is {}. CHECK looks for a newer one", crate::update::RELEASE) } else { st.line.clone() };
+            self.row(ui, x0, x1, y, "Update VIvid", &line);
+            let label = if st.newer.is_some() { "UPDATE" } else { "CHECK" };
+            if ghost(ui, x1, y + 22.0, label, !st.busy && !running).1 {
+                if st.newer.is_some() {
+                    crate::update::start(root, self.port_update.clone(), ctx.clone());
+                } else {
+                    crate::update::check(root, self.port_update.clone(), ctx.clone());
+                }
+            }
+        } else {
+            let upd = self.update.lock().unwrap().clone();
+            let desc = if upd.is_empty() { "Pull the latest VIvid and rebuild the port at every start".to_string() } else { upd };
+            self.row(ui, x0, x1, y, "Update automatically", &desc);
+            if tick(ui, x1, y + 22.0, self.cfg.auto_update, true) {
+                self.cfg.auto_update = !self.cfg.auto_update;
+                self.cfg.save();
+                if self.cfg.auto_update {
+                    update_job(self.update.clone(), ctx.clone());
+                }
+            }
+        }
+        y += step;
+
+        // setup again
+        let secs = PLAYTIME.load(Ordering::Relaxed);
+        self.row(ui, x0, x1, y, "Setup", &format!("Check this PC again and get any missing files · played {}h {}m", secs / 3600, secs % 3600 / 60));
+        if ghost(ui, x1, y + 22.0, "RUN SETUP", !running).1 {
+            self.setup = true;
+        }
+
+        // the small print
+        ui.painter().text(
+            egui::pos2(x0, full.max.y - 50.0),
+            egui::Align2::LEFT_CENTER,
+            "VIvid ships no game files and is not affiliated with the game's publisher, Microsoft, NVIDIA or AMD. No online play.",
+            FontId::proportional(10.0),
+            Color32::from_rgb(130, 128, 138),
+        );
+        // job status
+        let (msg, done, total) = {
+            let j = self.job.lock().unwrap();
+            (j.message.clone(), j.done, j.total)
+        };
+        if !msg.is_empty() {
+            ui.painter().text(egui::pos2(x0, full.max.y - 26.0), egui::Align2::LEFT_CENTER, msg, FontId::proportional(11.0), Color32::from_rgb(235, 225, 240));
+        }
+        if running && total > 0 {
+            let bar = egui::Rect::from_min_max(egui::pos2(x0, full.max.y - 40.0), egui::pos2(x1, full.max.y - 34.0));
+            gradient_bar(ui.painter(), bar, done as f32 / total as f32);
+        }
+        if running {
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        }
     }
 }

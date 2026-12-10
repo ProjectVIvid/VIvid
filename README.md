@@ -21,15 +21,15 @@ project, LNX-victory, has its own Discord for its own builds.
 
 1. Download the newest zip from [Releases](https://github.com/ProjectVIvid/VIvid/releases) and unzip it
    anywhere (keep the folder as it is).
-2. Open **`VIvid.exe`** and pick your game folder (the one with the game's main executable). It asks once.
-3. NVIDIA: press **GET DLSS FILES** once (NVIDIA's files, about 70 MB). Windows 10 only: also run
-   `Get-D3D12.cmd` once.
-4. Press **PLAY**. The profile is picked for your card: on an NVIDIA RTX 20 to 50 card ray tracing, DLSS
-   mode and frame generation by its speed and memory; on an AMD Radeon with 24 GB of RAM or more the AMD
-   profile (the title's own upscaler, a locked 30 that steps to an even 25.7 or 22.5 when a scene is heavy).
+2. Open **`VIvid.exe`**. The first time, a short setup:
+   - **pick your game folder** (the one with the game's main executable);
+   - it checks **your PC** (graphics card, memory, processor, Windows) and picks the right settings for it,
+     with a plain warning where something is below what the game needs (you can still play);
+   - **GET THE FILES** fetches what this PC still needs from Microsoft and NVIDIA: the Visual C++ runtime,
+     Direct3D 12's update on Windows 10, and DLSS's files on an NVIDIA card.
+3. Press **PLAY**. The first start builds every shader and pipeline before the game opens (long, once).
    Mouse and keyboard keys are in `bindings.ini` in your data folder, with sections for menus, the map,
    the phone, driving, bikes, boats, aircraft, helicopters, passenger seats and the weapon wheel.
-5. The first start builds every shader and pipeline before the game opens (long, once).
 
 | When | Do this |
 | --- | --- |

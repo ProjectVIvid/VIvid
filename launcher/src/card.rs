@@ -215,7 +215,7 @@ pub fn has_dlss_files(root: &Path) -> bool {
 }
 
 /// %LOCALAPPDATA%\victory (VICTORY_HOME if set): where play-nvidia.ps1 writes its logs.
-fn victory_home() -> PathBuf {
+pub fn victory_home() -> PathBuf {
     std::env::var_os("VICTORY_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("victory"))

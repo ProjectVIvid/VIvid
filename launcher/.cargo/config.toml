@@ -1,0 +1,4 @@
+# The launcher carries Microsoft's C runtime inside itself, so it opens on a PC without the Visual C++
+# runtime and can install that runtime for vivid.exe (setup.rs).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

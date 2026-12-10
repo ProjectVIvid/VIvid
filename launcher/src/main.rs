@@ -9,35 +9,32 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 mod card;
 mod settings;
+mod setup;
 mod update;
+mod vivid_icon;
 use settings::*;
 
-/// The game's name, read from its own MicrosoftGame.Config (nothing of the game is in this source).
-static TITLE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-    let cfg = std::fs::read_to_string(Path::new(&Config::load().game_dir).join("MicrosoftGame.Config")).unwrap_or_default();
-    cfg.split("DefaultDisplayName=\"").nth(1).and_then(|r| r.split('"').next()).unwrap_or("Your game").to_string()
-});
-/// A game that is started from the launcher without the emulator.
-struct ExtraGame {
-    /// file prefix of its assets: `<key>_icon.png`, `<key>_title.png` (optional), `<key>_background.png`
-    key: &'static str,
-    name: &'static str,
-    dir: &'static str,
-    /// a steam:// URL, or the path of an .exe
-    launch: &'static str,
-    /// steam:// URL that asks Steam to verify the files, if the game is a Steam install
-    validate: Option<&'static str>,
+/// The game's name, from its own MicrosoftGame.Config, once the game folder (the one with the game's exe) is
+/// picked. Until then the launcher is VIvid's alone: no name, picture or icon of any game is shown.
+fn game_title(dir: &Path) -> Option<String> {
+    if !setup::is_game_folder(dir) {
+        return None;
+    }
+    let cfg = std::fs::read_to_string(dir.join("MicrosoftGame.Config")).unwrap_or_default();
+    Some(cfg.split("DefaultDisplayName=\"").nth(1).and_then(|r| r.split('"').next()).unwrap_or("Your game").to_string())
 }
 
-/// One game only: no other games in the library.
-const EXTRA_GAMES: [ExtraGame; 0] = [];
-
-struct Extra {
-    def: &'static ExtraGame,
-    icon: Option<TextureHandle>,
-    title: Option<TextureHandle>,
-    background: Option<TextureHandle>,
+/// The game's own logo as a window icon, from the game folder (the same file name in every copy).
+fn game_icon(dir: &Path) -> Option<egui::IconData> {
+    if !setup::is_game_folder(dir) {
+        return None;
+    }
+    let p = [dir.join("xbs_logo_480.png"), dir.join("xbs_logo_150.png")].into_iter().find(|p| p.exists())?;
+    let i = image::open(p).ok()?.to_rgba8();
+    let i = image::imageops::resize(&i, 256, 256, image::imageops::FilterType::Lanczos3);
+    Some(egui::IconData { rgba: i.into_raw(), width: 256, height: 256 })
 }
+
 const XCL: &str = r"E:\XCL";
 const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -74,10 +71,10 @@ fn portable_profiles() -> Vec<Profile> {
     if let Some(pr) = card::detect().as_ref().and_then(card::preset) {
         out.push(p(&pr.label, &pr.args));
     } else if card::detect().is_none() {
-        // No NVIDIA card (no nvidia-smi): an AMD card. play-nvidia.ps1's AMD profile sets everything
+        // No NVIDIA card (no nvidia-smi): the profile script picks the AMD settings itself on a Radeon. play-nvidia.ps1's AMD profile sets everything
         // (no DLSS, the title's own FidelityFX upscaling, ray tracing off); no LOOK/RT -More, which would turn
         // the NVIDIA-tested ray tracing on. First, so it is the one chosen when the launcher opens.
-        out.push(p("AMD Radeon: Series S, no RT, no frame gen", "-SeriesS -Preload"));
+        out.push(p("Auto for this card: Series S, no RT, no frame gen", "-SeriesS -Preload"));
     }
     for (n, a) in [
         ("Series S, DLSS Ultra Performance, RT, frame gen (8 GB cards)", "-SeriesS -Dlss ultraperformance -FrameGen -Preload"),
@@ -96,15 +93,9 @@ fn script_root() -> PathBuf {
     settings::portable().map_or_else(|| PathBuf::from(XCL), Path::to_path_buf)
 }
 
-/// The game's exe in its folder: the title's main exe, else the largest exe there.
+/// The game's exe in its folder: only the game's own exe makes a folder the game's.
 fn game_exe(dir: &Path) -> Option<PathBuf> {
-    let main = dir.join("game_scarlett_master.exe");
-    if main.exists() {
-        return Some(main);
-    }
-    std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe")))
-        .max_by_key(|p| p.metadata().map(|m| m.len()).unwrap_or(0))
+    setup::is_game_folder(dir).then(|| dir.join(setup::GAME_EXE))
 }
 
 fn default_profiles() -> Vec<Profile> {
@@ -285,39 +276,39 @@ fn logo_image(bytes: &[u8]) -> Option<egui::ColorImage> {
 
 #[derive(PartialEq)]
 enum Tab {
-    Games,
-    UpdateLog,
+    Play,
+    Updates,
     Settings,
 }
 
 struct App {
-    logo: Option<TextureHandle>,
-    title_img: Option<TextureHandle>,
-    game_icon: Option<TextureHandle>,
-    pfp: Option<TextureHandle>,
-    /// The other games in the library; `game` 0 is the first game above, `game` n is `extra[n - 1]`.
-    extra: Vec<Extra>,
-    game: usize,
-    progress: Progress,
+    /// VIvid's mark, drawn in code
+    mark: TextureHandle,
+    /// the game's art, only once the game folder is picked
     background: Option<TextureHandle>,
+    /// the game's name, only once the game folder is picked
+    title: Option<String>,
     profiles: Vec<Profile>,
     chosen: usize,
     tab: Tab,
     status: String,
-    collapsed: bool,
     menu: bool,
-    /// Where the profile list's openers (the dots button, the profile line) were drawn this frame: a press there
-    /// toggles the list instead of closing it as a press outside.
+    /// Where the profile list's openers were drawn this frame: a press there toggles the list instead of closing it.
     opener: [egui::Rect; 2],
     cfg: Config,
     job: SharedJob,
-    page: usize,
     confirm_move: Option<PathBuf>,
     update: std::sync::Arc<std::sync::Mutex<String>>,
-    /// the note for the card's own settings (portable mode), shown under the profile line
+    /// the note for the card's own settings (portable mode)
     card_note: Option<String>,
-    /// UPDATE in the game's settings
+    /// UPDATE in SETTINGS
     port_update: update::Shared,
+    /// what this PC has, once detected
+    sys: setup::SharedSystem,
+    /// the files being fetched
+    fetch: setup::SharedFetch,
+    /// the first-run setup is shown
+    setup: bool,
 }
 
 impl App {
@@ -327,43 +318,8 @@ impl App {
             .and_then(|p| p.parent().map(Path::to_path_buf))
             .unwrap_or_else(|| PathBuf::from(r"E:\XCL\launcher"));
         let home = PathBuf::from(r"E:\XCL\launcher");
-        let find = |name: &str| {
-            [exe_dir.join("assets"), home.join("assets")].into_iter().map(|a| a.join(name)).find(|p| p.exists())
-        };
         let ctx = &cc.egui_ctx;
-        // The game's own pictures (its package art), read from the game folder at every start: nothing of them is
-        // kept in the launcher's files.
-        let game_dir = PathBuf::from(Config::load().game_dir);
-        let from_game = |file: &str, tex: &str, w: f32, sharpen: bool| {
-            std::fs::read(game_dir.join(file)).ok().and_then(|b| crisp(ctx, tex, &b, w, sharpen))
-        };
-        let load = |name: &str, tex: &str, w: f32, sharpen: bool| {
-            find(name).and_then(|p| std::fs::read(p).ok()).and_then(|b| crisp(ctx, tex, &b, w, sharpen))
-        };
-        // The art is the game's own (its package pictures, the same file names in every copy of the game): none is
-        // shipped with the launcher, and none is drawn until the game folder is known.
-        // the sidebar mark: the launcher's icon where one is beside it, else the game's own logo
-        let logo = load("icon.png", "logo", 32.0, false).or_else(|| from_game("xbs_logo_150.png", "logo", 32.0, false));
-        let game_icon = from_game("xbs_logo_150.png", "gameicon", 26.0, false);
-        let pfp = load("pfp.png", "pfp", 30.0, false);
-        let extra: Vec<Extra> = EXTRA_GAMES
-            .iter()
-            .map(|g| Extra {
-                def: g,
-                icon: load(&format!("{}_icon.png", g.key), &format!("{}_icon", g.key), 26.0, false),
-                // a logo file may have empty space around it; trim it so it can be sized like the other title
-                title: find(&format!("{}_title.png", g.key))
-                    .and_then(|p| std::fs::read(p).ok())
-                    .map(|b| trim_transparent(&b).unwrap_or(b))
-                    .and_then(|b| crisp(ctx, &format!("{}_title", g.key), &b, 232.0, false)),
-                background: load(&format!("{}_background.png", g.key), &format!("{}_background", g.key), 1600.0 / ctx.pixels_per_point(), true),
-            })
-            .collect();
-        // the art is only ~600 px wide, so it is enlarged once with Lanczos and lightly sharpened
-        let splash = from_game("xbs_splash.png", "background", 1600.0 / ctx.pixels_per_point(), false);
-        // The splash has the title in it: no second one drawn over it.
-        let title_img: Option<TextureHandle> = None;
-        let background = splash;
+        let mark = ctx.load_texture("vivid-mark", egui::ColorImage::from_rgba_unmultiplied([160, 160], &vivid_icon::rgba(160)), egui::TextureOptions::LINEAR);
         let profiles = if exe_dir.join("profiles.txt").exists() { load_profiles(&exe_dir) } else { load_profiles(&home) };
         let mut fonts = egui::FontDefinitions::default();
         for (key, file) in [("arial", "arial.ttf"), ("arialbd", "arialbd.ttf")] {
@@ -397,7 +353,52 @@ impl App {
             update::check(root.to_path_buf(), port_update.clone(), cc.egui_ctx.clone());
             update::start_menu(PathBuf::from(&cfg.game_dir));
         }
-        App { collapsed: std::env::var_os("LAUNCHER_COLLAPSED").is_some(), menu: std::env::var_os("LAUNCHER_MENU").is_some(), opener: [egui::Rect::NOTHING; 2], cfg, job: Default::default(), page: 4, confirm_move: None, update, port_update, card_note: card::detect().as_ref().and_then(card::preset).map(|p| p.note), logo, title_img, game_icon, pfp, extra, game: 0, progress: Progress::load(&[exe_dir.clone(), home.clone()]), background, profiles, chosen: 0, tab: if std::env::var_os("LAUNCHER_TAB").is_some() { Tab::Settings } else { Tab::Games }, status: String::new() }
+        let setup = settings::portable().is_some() && (!cfg.setup_done || !setup::is_game_folder(Path::new(&cfg.game_dir)));
+        let tab = if std::env::var_os("LAUNCHER_TAB").is_some() { Tab::Settings } else { Tab::Play };
+        let mut app = App {
+            mark,
+            background: None,
+            title: None,
+            profiles,
+            chosen: 0,
+            tab,
+            status: String::new(),
+            menu: std::env::var_os("LAUNCHER_MENU").is_some(),
+            opener: [egui::Rect::NOTHING; 2],
+            cfg,
+            job: Default::default(),
+            confirm_move: None,
+            update,
+            card_note: card::detect().as_ref().and_then(card::preset).map(|p| p.note),
+            port_update,
+            sys: setup::detect_in_background(cc.egui_ctx.clone()),
+            fetch: Default::default(),
+            setup,
+        };
+        app.load_art(&cc.egui_ctx);
+        app
+    }
+
+    /// The game's name, art and window icon, read from the game folder; none until that folder is the game's.
+    fn load_art(&mut self, ctx: &egui::Context) {
+        let dir = PathBuf::from(&self.cfg.game_dir);
+        self.title = game_title(&dir);
+        // the art is only ~600 px wide, so it is enlarged once with Lanczos
+        self.background = if self.title.is_some() {
+            std::fs::read(dir.join("xbs_splash.png")).ok().and_then(|b| crisp(ctx, "background", &b, 1600.0 / ctx.pixels_per_point(), false))
+        } else {
+            None
+        };
+        let icon = game_icon(&dir).unwrap_or_else(|| egui::IconData { rgba: vivid_icon::rgba(256), width: 256, height: 256 });
+        ctx.send_viewport_cmd(egui::ViewportCommand::Icon(Some(std::sync::Arc::new(icon))));
+    }
+
+    /// The files this PC still needs, once the PC is known.
+    fn missing(&self) -> Vec<setup::Dep> {
+        let Some(root) = settings::portable() else { return Vec::new() };
+        let sys = self.sys.lock().unwrap().clone();
+        let Some(sys) = sys else { return Vec::new() };
+        setup::ALL.into_iter().filter(|d| d.applies(&sys) && !d.present(root)).collect()
     }
 
     fn run_script(&mut self, script: &str, args: &str) {
@@ -410,13 +411,10 @@ impl App {
             match game_exe(Path::new(&self.cfg.game_dir)) {
                 Some(e) => Some(e),
                 None => {
-                    if !self.pick_game_folder() {
-                        return;
-                    }
-                    match game_exe(Path::new(&self.cfg.game_dir)) {
-                        Some(e) => Some(e),
-                        None => return,
-                    }
+                    // no game folder: the setup asks for it
+                    self.status = "Pick your game folder first.".into();
+                    self.setup = true;
+                    return;
                 }
             }
         } else {
@@ -480,28 +478,25 @@ impl App {
 }
 
 impl App {
-    /// Asks for the game folder (the one with game_scarlett_master.exe) and keeps it. True when one was kept.
-    fn pick_game_folder(&mut self) -> bool {
-        let Some(d) = rfd::FileDialog::new().set_title("Pick your game folder (the one with game_scarlett_master.exe)").pick_folder() else {
-            self.status = "No folder picked. PLAY asks again.".into();
+    /// Asks for the game folder and keeps it when it is the game's (it has the game's exe). True when one was kept.
+    fn pick_game_folder(&mut self, ctx: &egui::Context) -> bool {
+        let start = PathBuf::from(&self.cfg.game_dir);
+        let mut dialog = rfd::FileDialog::new().set_title("Pick your game folder (the one with game_scarlett_master.exe)");
+        if start.is_dir() {
+            dialog = dialog.set_directory(&start);
+        }
+        let Some(d) = dialog.pick_folder() else {
+            self.status = "No folder picked.".into();
             return false;
         };
-        if game_exe(&d).is_none() {
-            self.status = format!("No game .exe in {}. Pick the folder that has game_scarlett_master.exe in it.", d.display());
+        if !setup::is_game_folder(&d) {
+            self.status = format!("{} has no {} in it. Pick the folder that has.", d.display(), setup::GAME_EXE);
             return false;
         }
-        let first = game_exe(Path::new(&self.cfg.game_dir)).is_none();
         self.cfg.game_dir = d.to_string_lossy().into_owned();
         self.cfg.save();
-        self.status = "Game folder kept. Press PLAY.".into();
-        // the game's name and art are read at start: started again once, so they show now
-        if first {
-            if let Ok(me) = std::env::current_exe() {
-                if Command::new(&me).current_dir(me.parent().unwrap_or(Path::new("."))).spawn().is_ok() {
-                    std::process::exit(0);
-                }
-            }
-        }
+        self.status = "Game folder kept.".into();
+        self.load_art(ctx);
         true
     }
 
@@ -809,82 +804,6 @@ fn gradient_bar(p: &egui::Painter, rect: egui::Rect, frac: f32) {
 }
 
 impl App {
-    /// The full-height panel on the right: how far the emulation has got.
-    fn draw_progress(&self, ui: &egui::Ui, full: egui::Rect, x: f32) {
-        let pr = egui::Rect::from_min_max(egui::pos2(x, 104.0), egui::pos2(full.max.x - 28.0, 104.0 + 318.0));
-        if pr.width() < 300.0 {
-            return;
-        }
-        let p = ui.painter();
-        let pg = &self.progress;
-        let pct = pg.percent();
-        p.rect_filled(pr, CornerRadius::same(6), Color32::from_black_alpha(185));
-        p.rect_stroke(pr, CornerRadius::same(6), Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 130, 200, 90)), egui::StrokeKind::Inside);
-        gradient_bar(p, egui::Rect::from_min_size(pr.min + Vec2::new(0.0, 0.0), Vec2::new(pr.width(), 3.0)), 1.0);
-
-        let x0 = pr.min.x + 22.0;
-        let x1 = pr.max.x - 22.0;
-        let mut y = pr.min.y + 24.0;
-        p.text(egui::pos2(x0, y), egui::Align2::LEFT_CENTER, tracked("EMULATION PROGRESS"), bold(11.0), Color32::from_rgb(255, 130, 195));
-        p.text(egui::pos2(x1, y), egui::Align2::RIGHT_CENTER, tracked("PROGRESS"), FontId::proportional(9.5), Color32::from_rgb(170, 165, 185));
-
-        y += 42.0;
-        let shown = if (pct - pct.round()).abs() < 0.05 { format!("{:.0}%", pct) } else { format!("{:.1}%", pct) };
-        p.text(egui::pos2(x0, y), egui::Align2::LEFT_CENTER, shown, bold(50.0), Color32::WHITE);
-        p.text(egui::pos2(x1, y - 8.0), egui::Align2::RIGHT_CENTER, &pg.milestone, bold(16.0), sunset(0.62));
-        p.text(egui::pos2(x1, y + 12.0), egui::Align2::RIGHT_CENTER, "current milestone", FontId::proportional(10.0), Color32::from_rgb(170, 165, 185));
-
-        y += 44.0;
-        let bar = egui::Rect::from_min_max(egui::pos2(x0, y), egui::pos2(x1, y + 16.0));
-        gradient_bar(p, bar, pct / 100.0);
-        for (name, v) in LADDER.iter().skip(1) {
-            let tx = bar.min.x + bar.width() * v / 100.0;
-            if *v < 100.0 {
-                p.line_segment([egui::pos2(tx, bar.min.y - 3.0), egui::pos2(tx, bar.max.y + 3.0)], Stroke::new(1.0, Color32::from_white_alpha(90)));
-            }
-            let short = match *name {
-                "Exe runs" => "EXE",
-                "First frame" => "FRAME",
-                "Main menu" => "MENU",
-                "In the world" => "WORLD",
-                "Playable" => "PLAYABLE",
-                _ => "COMPLETE",
-            };
-            let align = if *v >= 100.0 { egui::Align2::RIGHT_TOP } else { egui::Align2::CENTER_TOP };
-            let on = pct + 0.01 >= *v;
-            let col = if on { Color32::from_rgb(235, 230, 245) } else { Color32::from_rgb(130, 125, 148) };
-            p.text(egui::pos2(tx, bar.max.y + 8.0), align, short, FontId::proportional(8.5), col);
-        }
-
-        y += 56.0;
-        let head = if pg.playable() { "THE FOUR TRACKS, 50 TO 100" } else { "THE FOUR TRACKS COUNT ONCE IT IS PLAYABLE" };
-        p.text(egui::pos2(x0, y), egui::Align2::LEFT_CENTER, tracked(head), bold(9.5), Color32::from_rgb(170, 165, 185));
-        y += 18.0;
-        let tracks = [
-            ("Story", pg.story, 17.5_f32),
-            ("Rendering", pg.rendering, 12.5),
-            ("Performance", (pg.fps / 30.0).clamp(0.0, 1.0), 10.0),
-            ("Stability", pg.stability, 10.0),
-        ];
-        for (name, f, pts) in tracks {
-            y += 20.0;
-            p.text(egui::pos2(x0, y), egui::Align2::LEFT_CENTER, name, FontId::proportional(11.0), Color32::from_rgb(225, 222, 235));
-            let tr = egui::Rect::from_min_max(egui::pos2(x0 + 92.0, y - 4.0), egui::pos2(x1 - 64.0, y + 4.0));
-            gradient_bar(p, tr, if pg.playable() { f } else { 0.0 });
-            let got = if pg.playable() { f * pts } else { 0.0 };
-            p.text(egui::pos2(x1, y), egui::Align2::RIGHT_CENTER, format!("{:.1} / {}", got, pts), FontId::proportional(10.0), Color32::from_rgb(170, 165, 185));
-        }
-
-        let foot = if pg.updated.is_empty() {
-            "Self-assessed progress".to_string()
-        } else {
-            format!("Self-assessed progress · updated {}", pg.updated)
-        };
-        p.text(egui::pos2(x0, pr.max.y - 16.0), egui::Align2::LEFT_CENTER, foot, FontId::proportional(9.5), Color32::from_rgb(150, 145, 168));
-    }
-}
-
-impl App {
     /// The three-dot menu, opening above its button: the profiles (the chosen one with the orange
     /// marker), a divider, then COPY LOG. True when COPY LOG was picked.
     fn profile_menu(&mut self, ui: &mut egui::Ui, button: egui::Rect) -> bool {
@@ -947,300 +866,337 @@ impl App {
     }
 }
 
+impl App {
+    /// The first-run setup: the game folder, what this PC has (and what it lacks), and the files it needs.
+    fn setup_page(&mut self, ui: &mut egui::Ui, w: f32, h: f32) {
+        let ctx = ui.ctx().clone();
+        let x0 = 56.0;
+        let x1 = w - 56.0;
+        let ink = Color32::from_rgb(236, 232, 240);
+        let dim = Color32::from_rgb(160, 156, 170);
+        let green = Color32::from_rgb(120, 220, 150);
+        let red = Color32::from_rgb(255, 110, 110);
+        let p = ui.painter().clone();
+        p.text(egui::pos2(x0, 96.0), egui::Align2::LEFT_CENTER, "Set up VIvid", bold(21.0), Color32::WHITE);
+        p.text(egui::pos2(x0, 120.0), egui::Align2::LEFT_CENTER, "Once on this PC. Nothing here changes your game files.", FontId::proportional(11.5), dim);
+        let step = |y: f32, n: &str, title: &str| {
+            p.circle_filled(egui::pos2(x0 + 11.0, y), 11.0, Color32::from_rgb(255, 92, 170));
+            p.text(egui::pos2(x0 + 11.0, y), egui::Align2::CENTER_CENTER, n, bold(11.5), Color32::WHITE);
+            p.text(egui::pos2(x0 + 32.0, y), egui::Align2::LEFT_CENTER, title, bold(13.5), Color32::WHITE);
+        };
+        let tx = x0 + 32.0;
+
+        // 1: the game folder
+        let mut y = 160.0;
+        step(y, "1", "Your game folder");
+        let dir = PathBuf::from(&self.cfg.game_dir);
+        let ok = setup::is_game_folder(&dir);
+        let (line, col) = if ok {
+            (format!("{}  (found)", settings::short(&self.cfg.game_dir, 70)), green)
+        } else if self.cfg.game_dir.is_empty() {
+            ("Not picked yet: pick the folder that has game_scarlett_master.exe in it.".to_string(), ORANGE)
+        } else {
+            (format!("{} has no game_scarlett_master.exe in it.", settings::short(&self.cfg.game_dir, 50)), ORANGE)
+        };
+        p.text(egui::pos2(tx, y + 22.0), egui::Align2::LEFT_CENTER, line, FontId::proportional(11.5), col);
+        if settings::ghost(ui, x1, y + 10.0, if ok { "CHANGE" } else { "PICK FOLDER" }, true).1 {
+            self.pick_game_folder(&ctx);
+        }
+
+        // 2: this PC
+        y = 222.0;
+        step(y, "2", "This PC");
+        let sys = self.sys.lock().unwrap().clone();
+        let mut ty = y + 22.0;
+        match &sys {
+            None => {
+                p.text(egui::pos2(tx, ty), egui::Align2::LEFT_CENTER, "Checking this PC…", FontId::proportional(11.5), dim);
+                ctx.request_repaint_after(std::time::Duration::from_millis(200));
+                ty += 18.0;
+            }
+            Some(s) => {
+                p.text(egui::pos2(tx, ty), egui::Align2::LEFT_CENTER, s.summary(), FontId::proportional(11.5), ink);
+                ty += 18.0;
+                let prof = &self.profiles[self.chosen].name;
+                p.text(egui::pos2(tx, ty), egui::Align2::LEFT_CENTER, format!("Settings picked for it: {prof}"), FontId::proportional(11.5), dim);
+                ty += 18.0;
+                let warns = setup::warnings(s);
+                for (lvl, text) in warns.iter().take(4) {
+                    let c = match lvl {
+                        setup::Level::Unsupported => red,
+                        setup::Level::Low => ORANGE,
+                        setup::Level::Note => dim,
+                    };
+                    let g = p.layout(format!("•  {text}"), FontId::proportional(11.0), c, x1 - tx);
+                    let gh = g.size().y;
+                    p.galley(egui::pos2(tx, ty - 7.0), g, c);
+                    ty += gh + 3.0;
+                }
+                if warns.iter().any(|w| w.0 != setup::Level::Note) {
+                    p.text(egui::pos2(tx, ty + 2.0), egui::Align2::LEFT_CENTER, "You can still play: these are warnings, not limits.", FontId::proportional(10.5), dim);
+                    ty += 16.0;
+                }
+            }
+        }
+
+        // 3: the files the port needs from Microsoft and NVIDIA
+        y = (ty + 22.0).max(318.0);
+        step(y, "3", "Files the game needs");
+        let mut ty = y + 22.0;
+        let root = settings::portable().map(Path::to_path_buf).unwrap_or_default();
+        let fetch_states = self.fetch.lock().unwrap().states.clone();
+        let running = self.fetch.lock().unwrap().running;
+        let mut missing = Vec::new();
+        match &sys {
+            None => {
+                p.text(egui::pos2(tx, ty), egui::Align2::LEFT_CENTER, "Waiting for the PC check…", FontId::proportional(11.5), dim);
+                ty += 18.0;
+            }
+            Some(s) => {
+                for d in setup::ALL.into_iter().filter(|d| d.applies(s)) {
+                    let present = d.present(&root);
+                    let state = fetch_states.iter().find(|(x, _)| *x == d).map(|(_, st)| st.clone());
+                    let (label, c) = match (&state, present) {
+                        (Some(setup::State::Working), _) => ("Getting it…".to_string(), ORANGE),
+                        (Some(setup::State::Waiting), _) => ("Waiting".to_string(), dim),
+                        (Some(setup::State::Failed(e)), false) => (format!("Failed: {e}"), red),
+                        (_, true) => ("Ready".to_string(), green),
+                        _ => ("Needed".to_string(), ORANGE),
+                    };
+                    if !present {
+                        missing.push(d);
+                    }
+                    p.text(egui::pos2(tx, ty), egui::Align2::LEFT_CENTER, d.name(), FontId::proportional(11.5), ink);
+                    p.text(egui::pos2(tx, ty + 15.0), egui::Align2::LEFT_CENTER, d.about(), FontId::proportional(10.0), dim);
+                    p.text(egui::pos2(x1, ty + 7.0), egui::Align2::RIGHT_CENTER, label, bold(11.0), c);
+                    ty += 36.0;
+                }
+            }
+        }
+        if running {
+            ctx.request_repaint_after(std::time::Duration::from_millis(300));
+        }
+
+        // the buttons at the bottom
+        let by = (h - 78.0).max(ty + 8.0);
+        let fb = egui::Rect::from_min_size(egui::pos2(x0, by), Vec2::new(205.0, 50.0));
+        let finish = ui.scope_builder(egui::UiBuilder::new().max_rect(fb), |ui| pill_sized(ui, "FINISH SETUP", 13.0, ok && !running, 205.0)).inner.clicked();
+        if finish && ok && !running {
+            self.cfg.setup_done = true;
+            self.cfg.save();
+            self.setup = false;
+            self.tab = Tab::Play;
+            self.status = if missing.is_empty() { "All set. Press PLAY.".into() } else { "Set up. Some files are still missing: SETTINGS > Run setup gets them.".into() };
+        }
+        let gb = egui::Rect::from_min_size(egui::pos2(x0 + 217.0, by), Vec2::new(205.0, 50.0));
+        let can_get = !missing.is_empty() && !running && sys.is_some();
+        let get_label = if running { "GETTING FILES…" } else if missing.is_empty() { "ALL FILES READY" } else { "GET THE FILES" };
+        if ui.scope_builder(egui::UiBuilder::new().max_rect(gb), |ui| pill_sized(ui, get_label, 12.0, can_get, 205.0)).inner.clicked() && can_get {
+            setup::fetch_all(root.clone(), missing.clone(), self.fetch.clone(), ctx.clone());
+        }
+        if self.cfg.setup_done && !running && settings::ghost(ui, x1, by + 25.0, "BACK", true).1 {
+            self.setup = false;
+        }
+    }
+
+    /// The game page: the art, PLAY with the profile menu beside it, and short notes.
+    fn play_page(&mut self, ui: &mut egui::Ui, h: f32) {
+        let ctx = ui.ctx().clone();
+        let x = 46.0;
+        let by = (h - 128.0).max(285.0);
+        if self.background.is_none() {
+            // without the game's art: its name in large letters, or VIvid's
+            let name = self.title.clone().unwrap_or_else(|| "VIvid".into());
+            ui.painter().text(egui::pos2(x + 2.0, by - 46.0), egui::Align2::LEFT_CENTER, name, bold(34.0), Color32::WHITE);
+        }
+        let br = egui::Rect::from_min_size(egui::pos2(x, by), Vec2::new(205.0, 50.0));
+        let script_ok = script_root().join(&self.profiles[self.chosen].script).exists();
+        let available = script_ok
+            && match settings::portable() {
+                Some(root) => root.join(r"target\release\vivid.exe").exists(),
+                None => Path::new(EMULATOR).exists() || Path::new(FOX_EMULATOR).exists(),
+            };
+        let playing = settings::RUNNING.load(std::sync::atomic::Ordering::Relaxed);
+        let label = if playing { "RUNNING" } else if available { "PLAY" } else { "UNAVAILABLE" };
+        let size = if available && !playing { 14.0 } else { 13.0 };
+        let clicked = ui.scope_builder(egui::UiBuilder::new().max_rect(br), |ui| pill_sized(ui, label, size, available && !playing, 205.0)).inner.clicked();
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs(2));
+        if clicked && available && !playing {
+            let p = self.profiles[self.chosen].clone();
+            self.run_script(&p.script, &p.args);
+        }
+        // the three-dot button beside PLAY: the profiles and COPY LOG
+        let kb = egui::Rect::from_min_size(egui::pos2(x + 213.0, by), Vec2::new(46.0, 50.0));
+        let kresp = ui.scope_builder(egui::UiBuilder::new().max_rect(kb), |ui| pill_sized(ui, "", 14.0, true, 46.0)).inner;
+        for dy in [-7.0, 0.0, 7.0] {
+            ui.painter().circle_filled(kb.center() + Vec2::new(0.0, dy), 2.2, Color32::from_rgb(24, 24, 26));
+        }
+        if kresp.clicked() {
+            self.menu = !self.menu;
+        }
+        self.opener = [kb, egui::Rect::NOTHING];
+        // the chosen profile and this PC, small, under the buttons
+        let pname = &self.profiles[self.chosen].name;
+        let pl = if pname.chars().count() > 64 { format!("{}…", pname.chars().take(63).collect::<String>()) } else { pname.clone() };
+        let sys = self.sys.lock().unwrap().clone();
+        let mut lines = vec![pl];
+        if let Some(s) = &sys {
+            lines.push(s.summary());
+        }
+        let mut ly = by + 62.0;
+        for l in lines {
+            let g = ui.painter().layout_no_wrap(l, FontId::proportional(11.0), Color32::from_rgb(215, 212, 208));
+            let pp = egui::pos2(x + 2.0, ly);
+            ui.painter().rect_filled(egui::Rect::from_min_size(pp, g.size()).expand2(Vec2::new(6.0, 3.0)), CornerRadius::same(4), Color32::from_black_alpha(200));
+            ly += g.size().y + 8.0;
+            ui.painter().galley(pp, g, Color32::from_rgb(215, 212, 208));
+        }
+        // ---- notes beside the buttons ----
+        let ink = Color32::from_rgb(240, 235, 230);
+        let nx = x + 276.0;
+        let mut hy = by;
+        let portable = settings::portable().is_some();
+        if portable && game_exe(Path::new(&self.cfg.game_dir)).is_none() {
+            hy += wrapped(ui, egui::pos2(nx, hy), "Show VIvid your game folder (the one with game_scarlett_master.exe).", bold(11.5), ORANGE);
+            let fb = egui::Rect::from_min_size(egui::pos2(nx - 2.0, hy), Vec2::new(205.0, 50.0));
+            if ui.scope_builder(egui::UiBuilder::new().max_rect(fb), |ui| pill_sized(ui, "PICK GAME FOLDER", 12.0, true, 205.0)).inner.clicked() {
+                self.pick_game_folder(&ctx);
+            }
+            hy += 62.0;
+        } else if portable {
+            let missing = self.missing();
+            let running = self.fetch.lock().unwrap().running;
+            if running {
+                hy += wrapped(ui, egui::pos2(nx, hy), "Getting the files the game needs…", bold(11.5), ink);
+                ctx.request_repaint_after(std::time::Duration::from_millis(300));
+            } else if !missing.is_empty() {
+                let names = missing.iter().map(|d| d.name()).collect::<Vec<_>>().join(", ");
+                hy += wrapped(ui, egui::pos2(nx, hy), format!("Still needed: {names}."), bold(11.5), ORANGE);
+                let db = egui::Rect::from_min_size(egui::pos2(nx - 2.0, hy), Vec2::new(205.0, 50.0));
+                if ui.scope_builder(egui::UiBuilder::new().max_rect(db), |ui| pill_sized(ui, "GET THE FILES", 12.0, true, 205.0)).inner.clicked() {
+                    if let Some(root) = settings::portable() {
+                        setup::fetch_all(root.to_path_buf(), missing, self.fetch.clone(), ctx.clone());
+                    }
+                }
+                hy += 62.0;
+            }
+            if let Some(s) = &sys {
+                if setup::warnings(s).iter().any(|w| w.0 == setup::Level::Unsupported) {
+                    hy += wrapped(ui, egui::pos2(nx, hy), "This PC is below what the game needs: SETTINGS > Run setup says why. You can still try.", FontId::proportional(11.0), ORANGE);
+                }
+            }
+        }
+        let ended = settings::RUN_ENDED.load(std::sync::atomic::Ordering::Relaxed);
+        let code = settings::LAST_EXIT.load(std::sync::atomic::Ordering::Relaxed);
+        if ended {
+            let msg = if code == 0 {
+                "Game closed.".to_string()
+            } else {
+                format!("The game stopped with an error ({:#010x}). Copy log is in the three-dot menu.", code as u32)
+            };
+            wrapped(ui, egui::pos2(nx, hy), msg, bold(11.5), if code == 0 { ink } else { ORANGE });
+        }
+        if self.profile_menu(ui, kb) {
+            let ctx = ui.ctx().clone();
+            self.copy_report(&ctx);
+        }
+    }
+}
+
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let full = ui.max_rect();
         let (w, h) = (full.width(), full.height());
-        // the sidebar folds to a strip of icons (animated)
-        let t = ui.ctx().animate_bool_with_time(egui::Id::new("collapse"), self.collapsed, 0.18);
-        let side = 222.0 + (90.0 - 222.0) * t;
-        let narrow = t > 0.5;
-        let art = egui::Rect::from_min_max(egui::pos2(full.min.x + side, full.min.y), full.max);
 
-        // ---- art ----
-        ui.painter().rect_filled(full, 0.0, Color32::BLACK);
-        let bg_tex = match self.game {
-            0 => self.background.as_ref(),
-            n => self.extra[n - 1].background.as_ref(),
-        };
-        if let Some(bg) = bg_tex {
-            let ts = bg.size_vec2();
-            let (pa, ta) = (art.width() / art.height(), ts.x / ts.y);
-            let uv = if ta > pa {
-                let k = pa / ta;
-                egui::Rect::from_min_max(egui::pos2(0.5 - k / 2.0, 0.0), egui::pos2(0.5 + k / 2.0, 1.0))
-            } else {
-                let k = ta / pa;
-                egui::Rect::from_min_max(egui::pos2(0.0, 0.5 - k / 2.0), egui::pos2(1.0, 0.5 + k / 2.0))
-            };
-            ui.painter().image(bg.id(), art, uv, Color32::WHITE);
-        } else {
-            ui.painter().rect_filled(art, 0.0, Color32::from_rgb(40, 34, 48));
+        // ---- backdrop: the game's art once its folder is picked, else VIvid's own ----
+        ui.painter().rect_filled(full, 0.0, Color32::from_rgb(13, 11, 19));
+        match (&self.background, self.setup) {
+            (Some(bg), false) => {
+                let ts = bg.size_vec2();
+                let (pa, ta) = (full.width() / full.height(), ts.x / ts.y);
+                let uv = if ta > pa {
+                    let k = pa / ta;
+                    egui::Rect::from_min_max(egui::pos2(0.5 - k / 2.0, 0.0), egui::pos2(0.5 + k / 2.0, 1.0))
+                } else {
+                    let k = ta / pa;
+                    egui::Rect::from_min_max(egui::pos2(0.0, 0.5 - k / 2.0), egui::pos2(1.0, 0.5 + k / 2.0))
+                };
+                ui.painter().image(bg.id(), full, uv, Color32::WHITE);
+                if self.tab == Tab::Play {
+                    // darker where text sits: toward the bottom, the left, and under the tabs
+                    shade(ui.painter(), egui::Rect::from_min_max(egui::pos2(full.min.x, full.max.y - 300.0), full.max), Fade::Up, 235);
+                    shade(ui.painter(), egui::Rect::from_min_max(full.min, egui::pos2((full.min.x + 560.0).min(full.max.x), full.max.y)), Fade::Right, 150);
+                    shade(ui.painter(), egui::Rect::from_min_max(full.min, egui::pos2(full.max.x, full.min.y + 110.0)), Fade::Down, 170);
+                }
+            }
+            _ => {
+                // a violet glow from the top and the mark, large and faint, on the right
+                let mut m = egui::Mesh::default();
+                let (top, bot) = (Color32::from_rgb(34, 26, 52), Color32::from_rgb(13, 11, 19));
+                m.colored_vertex(full.left_top(), top);
+                m.colored_vertex(full.right_top(), top);
+                m.colored_vertex(full.right_bottom(), bot);
+                m.colored_vertex(full.left_bottom(), bot);
+                m.add_triangle(0, 1, 2);
+                m.add_triangle(0, 2, 3);
+                ui.painter().add(egui::Shape::mesh(m));
+                let side = h * 0.85;
+                let r = egui::Rect::from_center_size(egui::pos2(w * 0.74, h * 0.54), Vec2::splat(side));
+                ui.painter().image(self.mark.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::from_white_alpha(if self.setup { 10 } else { 22 }));
+            }
         }
-        if self.tab == Tab::Games {
-            // shade the art where text sits: a dark fade from the left (title, PLAY, help) and from the top (tabs)
-            // as the publisher's launcher: the art darkens toward the bottom, where the buttons are,
-            // a little toward the left, and under the tabs
-            shade(ui.painter(), egui::Rect::from_min_max(egui::pos2(art.min.x, art.max.y - 300.0), art.max), Fade::Up, 235);
-            shade(ui.painter(), egui::Rect::from_min_max(art.min, egui::pos2((art.min.x + 520.0).min(art.max.x), art.max.y)), Fade::Right, 150);
-            shade(ui.painter(), egui::Rect::from_min_max(art.min, egui::pos2(art.max.x, art.min.y + 110.0)), Fade::Down, 170);
-        }
-        let dim = ui.ctx().animate_bool_with_time(egui::Id::new("dim-art"), self.tab != Tab::Games, 0.2);
+        let dim = ui.ctx().animate_bool_with_time(egui::Id::new("dim-art"), self.tab != Tab::Play && !self.setup, 0.2);
         if dim > 0.0 {
-            ui.painter().rect_filled(art, 0.0, Color32::from_black_alpha((215.0 * dim) as u8));
+            ui.painter().rect_filled(full, 0.0, Color32::from_black_alpha((215.0 * dim) as u8));
         }
 
-        // ---- sidebar ----
-        if let Some(l) = &self.logo {
-            let sz = l.size_vec2();
-            let lx = if narrow { side / 2.0 - 16.0 } else { 28.0 };
-            let r = egui::Rect::from_min_size(egui::pos2(lx, 34.0), Vec2::new(32.0, 32.0 * sz.y / sz.x));
-            ui.painter().image(l.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+        // ---- top bar: VIvid at the left, the tabs and the window buttons at the right ----
+        let mr = egui::Rect::from_min_size(egui::pos2(26.0, 20.0), Vec2::splat(28.0));
+        ui.painter().image(self.mark.id(), mr, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+        ui.painter().text(egui::pos2(62.0, 34.0), egui::Align2::LEFT_CENTER, "VIvid", bold(17.0), Color32::WHITE);
+        if let (Some(t), false) = (&self.title, self.setup) {
+            let vw = ui.painter().layout_no_wrap("VIvid".into(), bold(17.0), Color32::WHITE).size().x;
+            ui.painter().text(egui::pos2(62.0 + vw + 10.0, 35.0), egui::Align2::LEFT_CENTER, format!("·  {t}"), FontId::proportional(12.0), Color32::from_rgb(200, 196, 206));
         }
-        if self.tab == Tab::UpdateLog {
-            // no library on the update log: the sidebar keeps only the logo
-        } else if narrow {
-            // only the icons, centred; the orange marker stays on the chosen game
-            ui.painter().rect_filled(egui::Rect::from_min_size(egui::pos2(0.0, 148.0 + 44.0 * self.game as f32), Vec2::new(3.0, 30.0)), 0.0, ORANGE);
-            let icons: Vec<&Option<TextureHandle>> = std::iter::once(&self.game_icon).chain(self.extra.iter().map(|e| &e.icon)).collect();
-            for (i, icon) in icons.into_iter().enumerate() {
-                let cy = 163.0 + 44.0 * i as f32;
-                if let Some(tx) = icon {
-                    let sz = tx.size_vec2();
-                    let r = egui::Rect::from_center_size(egui::pos2(side / 2.0, cy), Vec2::new(32.0, 32.0 * sz.y / sz.x));
-                    ui.painter().image(tx.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
-                }
-                let hit = egui::Rect::from_center_size(egui::pos2(side / 2.0, cy), Vec2::new(side, 40.0));
-                if ui.interact(hit, egui::Id::new(("game-narrow", i)), egui::Sense::click()).clicked() {
-                    self.game = i;
-                    self.menu = false;
-                }
-            }
-        } else if self.tab == Tab::Settings {
-            self.settings_sidebar(ui);
-        } else {
-            ui.painter().text(egui::pos2(31.0, 129.0), egui::Align2::LEFT_CENTER, "My library", bold(11.5), Color32::WHITE);
-            ui.painter().rect_filled(egui::Rect::from_min_size(egui::pos2(0.0, 151.0 + 44.0 * self.game as f32), Vec2::new(3.0, 24.0)), 0.0, ORANGE);
-            let entries: Vec<(&Option<TextureHandle>, &str)> = std::iter::once((&self.game_icon, TITLE.as_str())).chain(self.extra.iter().map(|e| (&e.icon, e.def.name))).collect();
-            for (i, (icon, name)) in entries.into_iter().enumerate() {
-                let cy = 163.0 + 44.0 * i as f32;
-                if let Some(tx) = icon {
-                    let sz = tx.size_vec2();
-                    let r = egui::Rect::from_center_size(egui::pos2(42.0, cy), Vec2::new(26.0, 26.0 * sz.y / sz.x));
-                    ui.painter().image(tx.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
-                }
-                let col = if i == self.game { Color32::WHITE } else { Color32::from_rgb(170, 170, 176) };
-                ui.painter().text(egui::pos2(70.0, cy), egui::Align2::LEFT_CENTER, name, FontId::proportional(10.5), col);
-                let hit = egui::Rect::from_min_size(egui::pos2(0.0, cy - 20.0), Vec2::new(side, 40.0));
-                if ui.interact(hit, egui::Id::new(("game-row", i)), egui::Sense::click()).clicked() {
-                    self.game = i;
+        if !self.setup {
+            let tabs = [(Tab::Play, "PLAY", w - 330.0), (Tab::Updates, "UPDATES", w - 237.0), (Tab::Settings, "SETTINGS", w - 128.0)];
+            let target = tabs.iter().find(|t| t.0 == self.tab).map_or(0.0, |t| t.2);
+            let ux = ui.ctx().animate_value_with_time(egui::Id::new("tab-underline"), target, 0.18);
+            let uw = ui.painter().layout_no_wrap(tracked(tabs.iter().find(|t| t.0 == self.tab).map_or("", |t| t.1)), bold(12.5), Color32::WHITE).size().x;
+            let uw = ui.ctx().animate_value_with_time(egui::Id::new("tab-underline-w"), uw, 0.18);
+            ui.painter().rect_filled(egui::Rect::from_center_size(egui::pos2(ux, 62.0), Vec2::new(uw, 2.0)), 1.0, Color32::from_rgb(255, 92, 170));
+            for (t, label, x) in tabs {
+                let on = self.tab == t;
+                let c = if on { Color32::WHITE } else { Color32::from_rgb(222, 214, 226) };
+                let pos = egui::pos2(x, 49.0);
+                let galley = ui.painter().layout_no_wrap(tracked(label), bold(12.5), c);
+                let r = egui::Rect::from_center_size(pos, galley.size() + Vec2::new(16.0, 14.0));
+                let resp = ui.interact(r, egui::Id::new(label), egui::Sense::click());
+                ui.painter().text(pos + Vec2::new(0.8, 0.8), egui::Align2::CENTER_CENTER, tracked(label), bold(12.5), Color32::from_black_alpha(90));
+                ui.painter().text(pos, egui::Align2::CENTER_CENTER, tracked(label), bold(12.5), c);
+                if resp.clicked() {
+                    self.tab = t;
                     self.menu = false;
                 }
             }
         }
-        // the fold button: a panel with a divider and an arrow that points the way it will go
-        let ix = if narrow { side / 2.0 - 12.0 } else { 31.0 };
-        let ic = egui::Rect::from_min_size(egui::pos2(ix, h - 50.0), Vec2::new(24.0, 20.0));
-        let fold = ui.interact(ic.expand(8.0), egui::Id::new("fold"), egui::Sense::click());
-        if fold.clicked() {
-            self.collapsed = !self.collapsed;
-            self.menu = false;
-        }
-        let gc = if fold.hovered() { Color32::WHITE } else { Color32::from_rgb(205, 205, 210) };
-        let grey = Stroke::new(1.3, gc);
-        ui.painter().rect_stroke(ic, CornerRadius::same(2), grey, egui::StrokeKind::Inside);
-        ui.painter().line_segment([egui::pos2(ic.min.x + 8.0, ic.min.y), egui::pos2(ic.min.x + 8.0, ic.max.y)], grey);
-        let (tip, back) = if self.collapsed { (15.0, 12.0) } else { (12.0, 15.0) };
-        ui.painter().line_segment([egui::pos2(ic.min.x + back, ic.min.y + 6.0), egui::pos2(ic.min.x + tip, ic.center().y)], grey);
-        ui.painter().line_segment([egui::pos2(ic.min.x + tip, ic.center().y), egui::pos2(ic.min.x + back, ic.max.y - 6.0)], grey);
-
-        // ---- top bar ----
-        let tabs = [(Tab::Games, "GAMES", w - 362.0), (Tab::UpdateLog, "UPDATE LOG", w - 245.0), (Tab::Settings, "SETTINGS", w - 128.0)];
-        let target = tabs.iter().find(|t| t.0 == self.tab).map_or(0.0, |t| t.2);
-        let ux = ui.ctx().animate_value_with_time(egui::Id::new("tab-underline"), target, 0.18);
-        let uw = ui.painter().layout_no_wrap(tracked(tabs.iter().find(|t| t.0 == self.tab).map_or("", |t| t.1)), bold(12.5), Color32::WHITE).size().x;
-        let uw = ui.ctx().animate_value_with_time(egui::Id::new("tab-underline-w"), uw, 0.18);
-        ui.painter().rect_filled(egui::Rect::from_center_size(egui::pos2(ux, 62.0), Vec2::new(uw, 2.0)), 1.0, Color32::from_rgb(255, 92, 170));
-        for (t, label, x) in tabs {
-            let on = self.tab == t;
-            let c = if on { Color32::WHITE } else { Color32::from_rgb(232, 222, 214) };
-            let pos = egui::pos2(x, 49.0);
-            let galley = ui.painter().layout_no_wrap(tracked(label), bold(12.5), c);
-            let r = egui::Rect::from_center_size(pos, galley.size() + Vec2::new(16.0, 14.0));
-            let resp = ui.interact(r, egui::Id::new(label), egui::Sense::click());
-            ui.painter().text(pos + Vec2::new(0.8, 0.8), egui::Align2::CENTER_CENTER, tracked(label), bold(12.5), Color32::from_black_alpha(90));
-            ui.painter().text(pos, egui::Align2::CENTER_CENTER, tracked(label), bold(12.5), c);
-            if resp.clicked() {
-                self.tab = t;
-                self.menu = false;
-            }
-        }
-        let av = egui::pos2(w - 42.0, 48.0);
-        if let Some(t) = &self.pfp {
-            // a round picture: a fan of triangles that maps the square image onto a circle
-            let mut mesh = egui::Mesh::with_texture(t.id());
-            let n = 48;
-            mesh.vertices.push(egui::epaint::Vertex { pos: av, uv: egui::pos2(0.5, 0.5), color: Color32::WHITE });
-            for i in 0..=n {
-                let a = std::f32::consts::TAU * i as f32 / n as f32;
-                let (sn, cs) = a.sin_cos();
-                mesh.vertices.push(egui::epaint::Vertex {
-                    pos: av + Vec2::new(cs, sn) * 15.0,
-                    uv: egui::pos2(0.5 + 0.5 * cs, 0.5 + 0.5 * sn),
-                    color: Color32::WHITE,
-                });
-            }
-            for i in 1..=n as u32 {
-                mesh.add_triangle(0, i, i + 1);
-            }
-            ui.painter().add(egui::Shape::mesh(mesh));
-        } else {
-            ui.painter().circle_filled(av, 15.0, Color32::from_rgb(54, 44, 42));
-        }
-        ui.painter().circle_stroke(av, 15.0, Stroke::new(1.5, Color32::from_rgb(225, 225, 230)));
         self.controls(ui, w);
 
         // ---- content ----
-        match self.tab {
-            Tab::Games if self.game >= 1 => {
-                let x = side + 46.0;
-                let (def, title_tex) = (self.extra[self.game - 1].def, self.extra[self.game - 1].title.clone());
-                if let Some(t) = &title_tex {
-                    let sz = t.size_vec2();
-                    // same slot as the other title: left edge at x + 12, bottom at 281, up to 232 wide and 193 tall
-                    let by = 281.0;
-                    let lw = (232.0f32).min(193.0 * sz.x / sz.y);
-                    let r = egui::Rect::from_min_size(egui::pos2(x + 12.0, by - lw * sz.y / sz.x), Vec2::new(lw, lw * sz.y / sz.x));
-                    ui.painter().image(t.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
-                } else {
-                    // no logo file: the name in bold, with a soft shadow so it reads on any art
-                    let pos = egui::pos2(x + 12.0, 250.0);
-                    ui.painter().text(pos + Vec2::new(1.5, 1.5), egui::Align2::LEFT_CENTER, def.name, bold(24.0), Color32::from_black_alpha(160));
-                    ui.painter().text(pos, egui::Align2::LEFT_CENTER, def.name, bold(24.0), Color32::WHITE);
-                }
-                let br = egui::Rect::from_min_size(egui::pos2(x, 285.0), Vec2::new(205.0, 50.0));
-                let can_play = def.launch.starts_with("steam://") || Path::new(def.launch).exists();
-                let label = if can_play { "PLAY" } else { "UNAVAILABLE" };
-                let clicked = ui.scope_builder(egui::UiBuilder::new().max_rect(br), |ui| pill_sized(ui, label, if can_play { 14.0 } else { 13.0 }, can_play, 205.0)).inner.clicked();
-                if clicked && can_play {
-                    let started = if def.launch.starts_with("steam://") {
-                        Command::new("cmd").args(["/C", "start", "", def.launch]).creation_flags(0x0800_0000).spawn()
-                    } else {
-                        let mut c = Command::new(def.launch);
-                        if let Some(dir) = Path::new(def.launch).parent() {
-                            c.current_dir(dir);
-                        }
-                        c.spawn()
-                    };
-                    self.status = match started {
-                        Ok(_) => format!("Starting {}", def.name),
-                        Err(e) => format!("Could not start {}: {e}", def.name),
-                    };
-                }
+        if self.setup {
+            self.setup_page(ui, w, h);
+        } else {
+            match self.tab {
+                Tab::Play => self.play_page(ui, h),
+                Tab::Updates => update_log(ui, egui::Rect::from_min_max(egui::pos2(46.0, 100.0), egui::pos2(w - 40.0, h - 44.0))),
+                Tab::Settings => self.settings_content(ui, full, 0.0),
             }
-            Tab::Games => {
-                // laid out as a publisher launcher's game page: the art fills the window, the game's
-                // logo sits low on the left, PLAY under it with the three-dot button beside it, and notes
-                // to the right of the buttons
-                let x = side + 46.0;
-                let by = (h - 128.0).max(285.0);
-                if let Some(t) = &self.title_img {
-                    let sz = t.size_vec2();
-                    let lw = (232.0f32).min(200.0 * sz.x / sz.y);
-                    let lh = lw * sz.y / sz.x;
-                    let r = egui::Rect::from_min_size(egui::pos2(x + 4.0, by - 18.0 - lh), Vec2::new(lw, lh));
-                    ui.painter().image(t.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
-                }
-                let br = egui::Rect::from_min_size(egui::pos2(x, by), Vec2::new(205.0, 50.0));
-                let script_ok = script_root().join(&self.profiles[self.chosen].script).exists();
-                let available = script_ok
-                    && match settings::portable() {
-                        Some(root) => root.join(r"target\release\vivid.exe").exists(),
-                        None => Path::new(EMULATOR).exists() || Path::new(FOX_EMULATOR).exists(),
-                    };
-                // one game at a time: with the console hidden nothing else shows that PLAY started it
-                let playing = settings::RUNNING.load(std::sync::atomic::Ordering::Relaxed);
-                let label = if playing { "RUNNING" } else if available { "PLAY" } else { "UNAVAILABLE" };
-                let size = if available && !playing { 14.0 } else { 13.0 };
-                let clicked = ui.scope_builder(egui::UiBuilder::new().max_rect(br), |ui| pill_sized(ui, label, size, available && !playing, 205.0)).inner.clicked();
-                ui.ctx().request_repaint_after(std::time::Duration::from_secs(2));
-                if clicked && available && !playing {
-                    let p = self.profiles[self.chosen].clone();
-                    self.run_script(&p.script, &p.args);
-                }
-                // the three-dot button beside PLAY: the profiles and COPY LOG
-                let kb = egui::Rect::from_min_size(egui::pos2(x + 213.0, by), Vec2::new(46.0, 50.0));
-                let kresp = ui.scope_builder(egui::UiBuilder::new().max_rect(kb), |ui| pill_sized(ui, "", 14.0, true, 46.0)).inner;
-                for dy in [-7.0, 0.0, 7.0] {
-                    ui.painter().circle_filled(kb.center() + Vec2::new(0.0, dy), 2.2, Color32::from_rgb(24, 24, 26));
-                }
-                if kresp.clicked() {
-                    self.menu = !self.menu;
-                }
-                self.opener = [kb, egui::Rect::NOTHING];
-                // the chosen profile, small, under the buttons
-                let pname = &self.profiles[self.chosen].name;
-                let pl = if pname.chars().count() > 64 { format!("{}…", pname.chars().take(63).collect::<String>()) } else { pname.clone() };
-                let pg = ui.painter().layout_no_wrap(pl, FontId::proportional(11.0), Color32::from_rgb(215, 212, 208));
-                let pp = egui::pos2(x + 2.0, by + 62.0);
-                ui.painter().rect_filled(egui::Rect::from_min_size(pp, pg.size()).expand2(Vec2::new(6.0, 3.0)), CornerRadius::same(4), Color32::from_black_alpha(200));
-                ui.painter().galley(pp, pg, Color32::from_rgb(215, 212, 208));
-                // ---- notes beside the buttons: game folder, DLSS files, the last run ----
-                let ink = Color32::from_rgb(240, 235, 230);
-                let nx = x + 276.0;
-                let mut hy = by;
-                let portable = settings::portable().is_some();
-                if portable && game_exe(Path::new(&self.cfg.game_dir)).is_none() {
-                    hy += wrapped(ui, egui::pos2(nx, hy), "Show the launcher your game folder (the one with game_scarlett_master.exe).", bold(11.5), ORANGE);
-                    let fb = egui::Rect::from_min_size(egui::pos2(nx - 2.0, hy), Vec2::new(205.0, 50.0));
-                    if ui.scope_builder(egui::UiBuilder::new().max_rect(fb), |ui| pill_sized(ui, "PICK GAME FOLDER", 12.0, true, 205.0)).inner.clicked() {
-                        self.pick_game_folder();
-                    }
-                    hy += 62.0;
-                } else if portable {
-                    let root = settings::portable().map(Path::to_path_buf).unwrap_or_default();
-                    if self.card_note.is_some() && !card::has_dlss_files(&root) && root.join("Get-NVIDIA-DLSS.cmd").exists() {
-                        hy += wrapped(ui, egui::pos2(nx, hy), "DLSS needs NVIDIA's files (about 70 MB, once).", bold(11.5), ORANGE);
-                        let db = egui::Rect::from_min_size(egui::pos2(nx - 2.0, hy), Vec2::new(205.0, 50.0));
-                        if ui.scope_builder(egui::UiBuilder::new().max_rect(db), |ui| pill_sized(ui, "GET DLSS FILES", 12.0, true, 205.0)).inner.clicked() {
-                            let r = Command::new("cmd.exe").args(["/c", "Get-NVIDIA-DLSS.cmd"]).current_dir(&root).creation_flags(CREATE_NEW_CONSOLE).spawn();
-                            self.status = match r {
-                                Ok(_) => "Getting NVIDIA's files in the black window. When it says done, press PLAY.".into(),
-                                Err(e) => format!("Could not start Get-NVIDIA-DLSS.cmd: {e}"),
-                            };
-                        }
-                        hy += 62.0;
-                    }
-                }
-                let ended = settings::RUN_ENDED.load(std::sync::atomic::Ordering::Relaxed);
-                let code = settings::LAST_EXIT.load(std::sync::atomic::Ordering::Relaxed);
-                if ended {
-                    let msg = if code == 0 {
-                        "Game closed.".to_string()
-                    } else {
-                        format!("The game stopped with an error ({:#010x}). Copy log is in the three-dot menu.", code as u32)
-                    };
-                    wrapped(ui, egui::pos2(nx, hy), msg, bold(11.5), if code == 0 { ink } else { ORANGE });
-                }
-                if self.profile_menu(ui, kb) {
-                    let ctx = ui.ctx().clone();
-                    self.copy_report(&ctx);
-                }
-            }
-            Tab::UpdateLog => update_log(ui, egui::Rect::from_min_max(egui::pos2(side + 46.0, 100.0), egui::pos2(w - 40.0, h - 44.0))),
-            Tab::Settings => self.settings_content(ui, full, side),
         }
         if !self.status.is_empty() {
             let sg = ui.painter().layout_no_wrap(self.status.clone(), FontId::proportional(11.5), Color32::WHITE);
-            let sr = egui::Rect::from_min_size(egui::pos2(side + 46.0, h - 22.0 - sg.size().y / 2.0), sg.size()).expand2(Vec2::new(7.0, 4.0));
+            let sr = egui::Rect::from_min_size(egui::pos2(46.0, h - 22.0 - sg.size().y / 2.0), sg.size()).expand2(Vec2::new(7.0, 4.0));
             ui.painter().rect_filled(sr, CornerRadius::same(5), Color32::from_black_alpha(225));
-            ui.painter().text(
-                egui::pos2(side + 46.0, h - 22.0),
-                egui::Align2::LEFT_CENTER,
-                &self.status,
-                FontId::proportional(11.5),
-                Color32::from_rgb(240, 235, 230),
-            );
+            ui.painter().text(egui::pos2(46.0, h - 22.0), egui::Align2::LEFT_CENTER, &self.status, FontId::proportional(11.5), Color32::from_rgb(240, 235, 230));
         }
     }
 }
@@ -1324,27 +1280,16 @@ fn update_log(ui: &mut egui::Ui, area: egui::Rect) {
     });
 }
 
-/// The window's (and taskbar's) icon: the game's logo made for this PC (`VIctoryData\branding\logo-256.png`
-/// beside the repository, from the game's official logo), else the game's own logo from its folder
-/// (xbs_logo_480.png, the same name in every copy), else the launcher's.
+/// The window's icon at start: the game's logo once its folder is picked, else VIvid's mark.
 fn window_icon() -> Option<egui::IconData> {
-    let game = PathBuf::from(Config::load().game_dir);
-    let branding = std::env::current_exe()
-        .ok()
-        .and_then(|exe| Some(exe.parent()?.parent()?.join("VIctoryData").join("branding").join("logo-256.png")));
-    let p = branding
-        .into_iter()
-        .chain([game.join("xbs_logo_480.png"), game.join("xbs_logo_150.png"), PathBuf::from(r"E:\XCL\launcher\assets\icon.png")])
-        .find(|p| p.exists())?;
-    let i = image::open(p).ok()?.to_rgba8();
-    let i = image::imageops::resize(&i, 256, 256, image::imageops::FilterType::Lanczos3);
-    Some(egui::IconData { rgba: i.into_raw(), width: 256, height: 256 })
+    let dir = PathBuf::from(Config::load().game_dir);
+    Some(game_icon(&dir).unwrap_or_else(|| egui::IconData { rgba: vivid_icon::rgba(256), width: 256, height: 256 }))
 }
 
 fn main() -> eframe::Result {
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size([1024.0, 590.0])
-        .with_min_inner_size([760.0, 440.0])
+        .with_min_inner_size([820.0, 560.0])
         .with_decorations(false)
         .with_title("VIvid");
     if let Some(icon) = window_icon() {

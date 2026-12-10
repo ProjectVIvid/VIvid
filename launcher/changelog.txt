@@ -1,4 +1,10 @@
 # VIvid update log, newest first. "## date | tag | title", then "- " lines.
+## 2026-12-10 | v0.1-vivid | A first-run setup
+- Setup on first start: your game folder, a check of this PC with plain warnings, and the files it needs
+- GET THE FILES fetches the Visual C++ runtime, Direct3D 12 (Windows 10) and DLSS (NVIDIA) from their makers
+- Settings picked for your card automatically, NVIDIA or AMD
+- No game name or art until the game folder is picked; VIvid's own icon
+- A cleaner main screen and one Settings page
 ## 2026-12-02 | v0.3-test | Faster loading
 - Shader cache packed into one file: no more opening 130,000 small files (first start packs it once, a few minutes)
 - Windows search keeps pointing at your LNX-VI, not at another copy you opened once

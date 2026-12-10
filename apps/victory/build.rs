@@ -16,18 +16,25 @@
 //! refused before a frame is drawn. `d3d12.dll` is imported the usual way
 //! there: loaded before `main`, it reads the 614 the static starts with, which
 //! is the version the `D3D12` folder holds.
+#[path = "../../launcher/src/vivid_icon.rs"]
+mod vivid_icon;
+
 /// The executable's name and icon as Windows shows them (Explorer, Task
-/// Manager, AMD Software's game list): a VERSIONINFO naming the game and, when
-/// there is one, an icon made beside the repository from the game's own logo
-/// (`VICTORY_EXE_ICON=<.ico>`, else `..\VIctoryData\branding\game.ico`). No
-/// artwork is kept in the repository. Compiled with the Windows SDK's
+/// Manager, AMD Software's game list): VIvid, with VIvid's own mark drawn in
+/// code (`launcher/src/vivid_icon.rs`), or another icon with
+/// `VICTORY_EXE_ICON=<.ico>`. No artwork is kept in the repository, and none of
+/// the game's is built in. Compiled with the Windows SDK's
 /// `rc.exe` (`RC=<path>`, else the newest under Windows Kits); without one,
 /// the executable is left as it was.
 fn branding(out: &std::path::Path) {
     let manifest = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets it"));
     let icon = std::env::var_os("VICTORY_EXE_ICON").map(std::path::PathBuf::from).unwrap_or_else(|| {
-        manifest.join("..").join("..").join("..").join("VIctoryData").join("branding").join("game.ico")
+        let made = out.join("vivid.ico");
+        std::fs::write(&made, vivid_icon::ico()).expect("the icon is written into OUT_DIR");
+        made
     });
+    let _ = &manifest;
+    println!("cargo:rerun-if-changed={}", manifest.join("../../launcher/src/vivid_icon.rs").display());
     println!("cargo:rerun-if-env-changed=VICTORY_EXE_ICON");
     println!("cargo:rerun-if-env-changed=RC");
     println!("cargo:rerun-if-changed={}", icon.display());
@@ -43,10 +50,10 @@ fn branding(out: &std::path::Path) {
         found.pop()
     });
     let Some(rc) = rc else {
-        println!("cargo:warning=no rc.exe: vivid.exe keeps no name or icon of the game");
+        println!("cargo:warning=no rc.exe: vivid.exe gets no name or icon");
         return;
     };
-    let name = "the title";
+    let name = "VIvid";
     let mut script = String::new();
     if icon.is_file() {
         script += &format!("1 ICON \"{}\"\n", icon.display().to_string().replace('\\', "\\\\"));
@@ -64,7 +71,7 @@ fn branding(out: &std::path::Path) {
     std::fs::write(&rc_file, script).expect("the .rc is written into OUT_DIR");
     match std::process::Command::new(&rc).arg("/nologo").arg("/fo").arg(&res).arg(&rc_file).status() {
         Ok(s) if s.success() => println!("cargo:rustc-link-arg-bins={}", res.display()),
-        other => println!("cargo:warning=rc.exe failed ({other:?}): vivid.exe keeps no name or icon of the game"),
+        other => println!("cargo:warning=rc.exe failed ({other:?}): vivid.exe gets no name or icon"),
     }
 }
 
