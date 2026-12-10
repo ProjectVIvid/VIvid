@@ -151,7 +151,7 @@ In the release zip, source in [`launcher/`](launcher) (Rust, egui).
 - Settings picked for every RTX 20, 30, 40 and 50 card (desktop and laptop). Only the RTX 5060 Ti is
   measured; the others are scaled from it until testers report.
 - COPY LOG, UPDATE (a release downloads the newest zip; a git checkout pulls and rebuilds), `-WarmAll` and
-  switches in Launch arguments, Verify integrity, update log.
+  switches in Launch arguments, Verify integrity, and the first-run setup.
 - **No art is shipped.** The name, icon and background are read from your own game files at start
   (`MicrosoftGame.Config`, `xbs_logo_480.png`, `xbs_splash.png`); they never leave your PC.
 
