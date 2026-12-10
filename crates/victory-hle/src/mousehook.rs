@@ -68,7 +68,7 @@ const VEH_SEAT_COMP_SLOT_OFF: usize = 0x77;
 const AUTO_CENTER_CALL_SITE: usize = 0x007c_5ee1;
 const AUTO_CENTER_TARGET: usize = 0x00b6_9900;
 
-/// Verified RAGE `joaat` HUD component hashes (`0x14012ac20`, `0x1427899c7`, `0x1427899e9`).
+/// Verified `joaat` HUD component hashes (`0x14012ac20`, `0x1427899c7`, `0x1427899e9`).
 const HUD_QUICK_SELECT: u32 = 0x2c79_0e9c; // joaat("hud_quick_select"): Weapon / Equipment / Radio wheel
 const HUD_PAUSE_MENU: u32 = 0x01c4_6ad2; // joaat("pause_menu")
 const HUD_SHOP_MENU: u32 = 0x4ce0_2008; // joaat("shop_menu")
@@ -161,7 +161,7 @@ thread_local! {
     static MAP_CAM_CALLS: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Player's current vehicle seat resolved from RAGE entity/ECS state.
+/// Player's current vehicle seat resolved from the title's entity/ECS state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum VehicleSeat {
     #[default]
@@ -278,7 +278,7 @@ unsafe extern "C" fn look_returned(_rax: u64, slot: *mut u64) {
                 1.0
             };
 
-            // RAGE Z-up right-handed axes (+X right, +Y forward, +Z up):
+            // The title's Z-up right-handed axes (+X right, +Y forward, +Z up):
             // moving mouse right (+dx) rotates camera clockwise (-Heading),
             // moving mouse up (-dy) increases elevation (+Pitch).
             let dh = -(dx as f32) * sens * sx;

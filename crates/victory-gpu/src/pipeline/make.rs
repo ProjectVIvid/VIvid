@@ -755,7 +755,7 @@ fn dropped(p: &Arc<Pending>, frame: u64) {
 /// A dropped draw is drawn again in the next frame. A dropped dispatch may
 /// not be: the title runs some compute passes once, when a scene changes
 /// (a buffer reset or cleared), and what they leave is read for as long as
-/// the scene lasts. In the prison corridor a compute program met for the
+/// the scene lasts. In an interior corridor a compute program met for the
 /// first time took 4.4 s to make on a 16 GB machine; its one dispatch was
 /// dropped after the half second of budget, and the windows of the room
 /// before stayed blended over the whole picture for minutes (run 195).

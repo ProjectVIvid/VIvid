@@ -21,7 +21,7 @@ project, LNX-victory, has its own Discord for its own builds.
 
 1. Download the newest zip from [Releases](https://github.com/ProjectVIvid/VIvid/releases) and unzip it
    anywhere (keep the folder as it is).
-2. Open **`LNX-VI.exe`** and pick your game folder (the one with `game_scarlett_master.exe`). It asks once.
+2. Open **`LNX-VI.exe`** and pick your game folder (the one with the game's main executable). It asks once.
 3. NVIDIA: press **GET DLSS FILES** once (NVIDIA's files, about 70 MB). Windows 10 only: also run
    `Get-D3D12.cmd` once.
 4. Press **PLAY**. The profile is picked for your card: on an NVIDIA RTX 20 to 50 card ray tracing, DLSS
@@ -46,10 +46,10 @@ project, LNX-victory, has its own Discord for its own builds.
 | Graphics card | NVIDIA RTX 2060 6 GB | NVIDIA RTX 4070 / 5070 with 12 GB or more |
 | CPU | 6 cores, 12 threads (Ryzen 5 3600, Core i5-10400) | 8 cores (Ryzen 7 7800X3D, Core i7-12700) |
 | RAM | 16 GB | 32 GB |
-| Storage | **SSD with at least 250 GB free** | **NVMe SSD with at least 250 GB free** |
+| Storage | **SSD**, with room for the game and about 25 GB more | **NVMe SSD** |
 | Other | recent NVIDIA driver, VC++ x64 runtime | the card in a full PCIe x16 slot, Resizable BAR on |
 
-- **Storage:** the game is about 210 GB. The port's shader cache takes about 6 GB more, and NVIDIA's
+- **Storage:** the game itself is large. The port's shader cache takes about 6 GB more, and NVIDIA's
   shader cache up to 16 GB. A hard drive is too slow: the game streams constantly.
 - **RAM:** the game commits a lot of memory (27-32 GB in the 4K tests). Leave the Windows page file on
   automatic.
@@ -75,53 +75,20 @@ Windows 11**. Native ray tracing on the RT cores, new game.
 
 ### Driving at night after `-WarmAll` (2026-12-01)
 
-Series S, DLSS Performance, frame gen 2x, 19 minutes (side streets, a main road, a parking garage, on foot):
+Series S, DLSS Performance, frame gen 2x, 19 minutes of driving and walking:
 
 | | |
 | --- | --- |
-| fps | driving 14-21 (28-41 with frame gen), garage 14-17, phone open 26 (52) |
+| fps | driving 14-21 (28-41 with frame gen), indoors 14-17, with a menu open 26 (52) |
 | Pipeline freezes | **0** in the whole run (before `-WarmAll`: 0.8-5 s freezes in new areas) |
 | Frames over 100 ms | 10 in the 4 minutes around the drive, longest 233 ms |
 | Stability | 20-minute sessions and a 25-minute walk without a crash |
 
-### PortWatch test (2026-12-01)
+### A 4K test (2026-12-01)
 
-[PortWatch](https://portwatch-vi.xyz)'s rules: **render 2560x1440, output 3840x2160** (Series X),
-**DLSS Quality**, **no frame generation**, no driver upscaling. New game, the prologue.
-**These settings need a 12 GB card or more.**
-
-<details open>
-<summary><b>RT ON</b> (native, RT cores): 7 fps, out of memory after 7 min</summary>
-<br>
-<table>
-<tr><td>Frame rate</td><td><code>██░░░░░░░░░░░░░░░░░░</code></td><td><b>~7 fps</b> in the prologue (median frame 137 ms);
-26 on the opening titles</td></tr>
-<tr><td>Image</td><td><code>██████░░░░░░░░░░░░░░</code></td><td>sharp when loaded, but textures missing on
-every scene change (20,000 uploads refused for want of room)</td></tr>
-<tr><td>Memory use</td><td><code>████████████████████</code> ▲</td><td><b>12.5 GB</b> VRAM wanted against a budget of 6.6
-(the rest spilled to PC memory), <b>32 GB</b> committed</td></tr>
-<tr><td>Stutter</td><td><code>██░░░░░░░░░░░░░░░░░░</code></td><td>730 frames over 100 ms in 2 minutes</td></tr>
-<tr><td>Stability</td><td><code>█░░░░░░░░░░░░░░░░░░░</code></td><td>stopped after 7 min: out of memory
-(<code>0x8007000E</code>)</td></tr>
-</table>
-</details>
-
-<details>
-<summary><b>RT OFF</b>: 9-15 fps, stopped at a cutscene movie after 4 min</summary>
-<br>
-<table>
-<tr><td>Frame rate</td><td><code>█████░░░░░░░░░░░░░░░</code></td><td><b>9-15 fps</b> in the prologue (median frame 72 ms)</td></tr>
-<tr><td>Image</td><td><code>████████░░░░░░░░░░░░</code></td><td>close to RT on (the title's own shadow maps,
-screen-space reflections and baked light), textures still missing (82,000 uploads refused)</td></tr>
-<tr><td>Memory use</td><td><code>████████████████████</code> ▲</td><td><b>8.9 GB</b> VRAM wanted against a budget of 6.8,
-<b>27 GB</b> committed: about 4 GB less than RT on</td></tr>
-<tr><td>Stutter</td><td><code>████░░░░░░░░░░░░░░░░</code></td><td>349 frames over 100 ms in 2.5 minutes</td></tr>
-<tr><td>Stability</td><td><code>█░░░░░░░░░░░░░░░░░░░</code></td><td>stopped after 4 min when a cutscene movie began:
-an invalid command (<code>0x80070057</code>), not memory</td></tr>
-</table>
-</details>
-
-Bars: fps out of 60, memory out of the 8 GB card (▲ = over it); image, stutter and stability are rough marks.
+Render 2560x1440, output 3840x2160 (Series X), DLSS Quality, no frame generation, from a new game:
+about 7 fps with ray tracing on (out of memory after 7 minutes on the 8 GB card), 9-15 fps with it off.
+**4K output needs a 12 GB card or more.**
 
 ### Other cards (2026-11-28 to 11-30)
 
@@ -131,9 +98,9 @@ settings are theirs, so compare with care.
 | Card | Settings | fps |
 | --- | --- | --- |
 | RTX 2060 6 GB | Series S | 10-13 |
-| RTX 5060 Laptop 8 GB, 16 GB RAM | Series S, the prison's day room | 16 (median) |
+| RTX 5060 Laptop 8 GB, 16 GB RAM | Series S, an interior | 16 (median) |
 | RTX 4070 Ti SUPER 16 GB | their defaults | 19 |
-| RTX 5070 Ti 16 GB | the first cutscene, every pipeline warmed | 27 |
+| RTX 5070 Ti 16 GB | an early cutscene, every pipeline warmed | 27 |
 
 More cards wanted: post yours on the Discord with the COPY LOG report.
 
@@ -142,8 +109,8 @@ More cards wanted: post yours on the Discord with the COPY LOG report.
 - **Speckled car paint at night** and **some billboards drawn black or grey**: not looked at yet.
 - **Flicker in some cutscenes** with frame generation on: being checked. Turn frame gen off in F1 to compare.
 - A **4K output needs 12 GB or more**: on 8 GB use Series S.
-- The pause menu and map draw the full world with ray tracing behind them (slow).
-- 25,984 of 25,985 shaders translate. The one left is only preloaded, never used in play
+- Some menus draw the full world with ray tracing behind them (slow).
+- All but one of the game's shaders translate. The one left is only preloaded, never used in play
   ([why](docs/PLAN.md)).
 - **White textures on 8 GB cards:** `VICTORY_LEVELS_ON_DEMAND=0` (the launcher sets it).
 
@@ -160,13 +127,13 @@ $rt = @{
     VICTORY_ASK_FIRST = '1'; VICTORY_OFF_LINE = '1'; VICTORY_RESIDENT_AT_CREATE = '1'; VICTORY_LEVELS_ON_DEMAND = '0'  # 8 GB
     VICTORY_DLSS_PRESET = 'k'
 }
-.\scripts\play-nvidia.ps1 -Exe 'D:\your\game\game_scarlett_master.exe' -SeriesS -Dlss balanced -FrameGen -Preload -More $rt
+.\scripts\play-nvidia.ps1 -Exe 'D:\your\game\<the game executable>.exe' -SeriesS -Dlss balanced -FrameGen -Preload -More $rt
 ```
 
 - Leave `-FrameGen` out on RTX 20/30.
 - The log's first line (`%LOCALAPPDATA%\victory\logs`) lists the switches the game got: `VICTORY_BVH_BUILDER=1`
   must be in it.
-- `-WarmAll` instead of `-Preload`: builds every known pipeline (72,000, 21 min on a 9600X) and exits. Run it
+- `-WarmAll` instead of `-Preload`: builds every known pipeline (21 min on a 9600X) and exits. Run it
   again after a new build or graphics driver.
 
 <details>

@@ -187,7 +187,7 @@ $settings = @{
 }
 # PCs with 16 GB of RAM or less: the host copies of title memory are cut on a 1 MiB grid, and an ask without a
 # length (a root view) takes its 4 MiB cell from its own 256 KiB step on, not from the cell's start. Measured on an
-# RTX 5060 Laptop (8 GB) with 16 GB of RAM, Series S, the prison's day room (diagnostics build, memory line): the
+# RTX 5060 Laptop (8 GB) with 16 GB of RAM, Series S, an interior (diagnostics build, memory line): the
 # windows 3,400 -> 2,598 MB, of them those asked for without a length 2,732 -> 980 MB, the card's share of the PC's
 # memory 6.0 -> 5.2 GB, and the slowest tenth of seconds 3.7 -> 11.9 fps (median 14.0 -> 14.4); release build,
 # median 16.0 -> 16.4 fps. -More @{VICTORY_WINDOW_KB='4096'} restores the 4 MiB grid.

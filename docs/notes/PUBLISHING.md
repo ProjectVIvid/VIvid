@@ -4,10 +4,14 @@ The repository is private. Before it is made public:
 
 1. **The game never goes in.** Run `cargo xtask policy`: it must end in `asset policy: N files ok`.
    Captures, shader dumps, caches, logs and saves stay in `..\research` and `..\VIctoryData`, outside.
-2. **No obvious names of the title.** This should list nothing but the credit below:
+2. **Nothing that names the title.** The patterns to search for (its name, publisher, engine, characters,
+   places and the like) are kept in `..\research\names.txt`, outside the repository, so the list itself is never
+   published. Review every hit:
    ```powershell
-   git grep -n -I -i -E "GTA ?VI|GTA ?6|GTA6|Grand Theft|Rockstar|Take-?Two|Leonida|Vice City|\bJason\b|\bLucia\b"
+   git grep -n -I -i -E -f ..\research\names.txt
    ```
+   Some hits are needed for the port to work (the executable's file name, the title ID in data paths, the
+   archive format) and stay.
    One credit comment in `crates/victory-shader/src/emit/lower.rs` (near line 254) still names two other
    ports' organisations. Any change to the translator's source changes the shader cache's key, so every
    shader is translated again on the next start (about 15 minutes). Neutralise it together with the next

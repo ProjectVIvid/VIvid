@@ -20,7 +20,7 @@
 4. **The card** does the game's own work: 28-32 ms a frame on an RTX 3070 at Series S + DLSS Performance.
    Our own GPU work is only ~1.5 ms of that.
 
-## What other ports do (PortWatch Lab, 1440p upscaled to 4K, RT off, tester medians)
+## What other ports do (an outside test lab, 1440p upscaled to 4K, RT off, tester medians)
 
 | Port | Approach | Median | Fast cards |
 |---|---|---|---|

@@ -688,7 +688,7 @@ impl App {
     }
 }
 
-/// Where the build stands on PortWatch's scale (portwatch-vi.xyz). Read from progress.txt.
+/// Where the build stands on a self-assessed progress scale. Read from progress.txt.
 #[derive(Clone)]
 struct Progress {
     milestone: String,
@@ -700,7 +700,7 @@ struct Progress {
     stability: f32,
 }
 
-/// PortWatch's ladder: each step is worth these points; past Playable four tracks fill 50 to 100.
+/// The progress ladder: each step is worth these points; past Playable four tracks fill 50 to 100.
 const LADDER: [(&str, f32); 7] = [
     ("Groundwork", 0.0),
     ("Exe runs", 10.0),
@@ -826,7 +826,7 @@ impl App {
         let x1 = pr.max.x - 22.0;
         let mut y = pr.min.y + 24.0;
         p.text(egui::pos2(x0, y), egui::Align2::LEFT_CENTER, tracked("EMULATION PROGRESS"), bold(11.0), Color32::from_rgb(255, 130, 195));
-        p.text(egui::pos2(x1, y), egui::Align2::RIGHT_CENTER, tracked("PORTWATCH SCALE"), FontId::proportional(9.5), Color32::from_rgb(170, 165, 185));
+        p.text(egui::pos2(x1, y), egui::Align2::RIGHT_CENTER, tracked("PROGRESS"), FontId::proportional(9.5), Color32::from_rgb(170, 165, 185));
 
         y += 42.0;
         let shown = if (pct - pct.round()).abs() < 0.05 { format!("{:.0}%", pct) } else { format!("{:.1}%", pct) };
@@ -876,9 +876,9 @@ impl App {
         }
 
         let foot = if pg.updated.is_empty() {
-            "Self-assessed on PortWatch's scale".to_string()
+            "Self-assessed progress".to_string()
         } else {
-            format!("Self-assessed on PortWatch's scale · updated {}", pg.updated)
+            format!("Self-assessed progress · updated {}", pg.updated)
         };
         p.text(egui::pos2(x0, pr.max.y - 16.0), egui::Align2::LEFT_CENTER, foot, FontId::proportional(9.5), Color32::from_rgb(150, 145, 168));
     }

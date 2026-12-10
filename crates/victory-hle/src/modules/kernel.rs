@@ -940,7 +940,7 @@ pub extern "system" fn SetThreadPriority(thread: *mut c_void, priority: i32) -> 
 /// thread at "time critical" to 13 alone. On a processor with two kinds of
 /// core those numbers are a mix: on an Intel Core Ultra 7 265K the fast
 /// cores are 0, 1, 6-9, 18 and 19, so 0-7 held four slow ones and 13 is a
-/// slow one (thread dump in the prison cell, 2026-11-27). With `fast` the
+/// slow one (thread dump in an interior, 2026-11-27). With `fast` the
 /// title's 0-7 are the eight fast cores there; where all cores are alike the
 /// order is the host's own and nothing changes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

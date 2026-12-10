@@ -181,9 +181,8 @@ worth measuring, and the only one of these that can plausibly reach 15 fps at Se
 One PC: Ryzen 9 9950X3D (16 cores, 32 threads), 64 GB, RTX 5080 16 GB (driver 621.24),
 Windows 11 26300, NVMe SSD. Series X profile, 2560x1440 output, DLSS Performance, frame
 generation off, diagnostics build at `df2daaf`, pipelines made ahead with `victory warm`.
-Two runs over the same stretch of the title, from the same save: the cutscenes of the first
-protagonist's arrest, the café and the prison interview, then the second protagonist's introduction on the boat and a
-minute standing still on it. Run A with the launcher's settings, run B the same plus
+Two runs over the same stretch of the title, from the same save: a run of early
+cutscenes, then a minute standing still in the scene that follows them. Run A with the launcher's settings, run B the same plus
 `VICTORY_BVH_BUILDER=1` (and `VICTORY_BVH_TRACE=1`). Figures are the log's ten-second lines;
 "steady" is the last 70 s of each run, on the boat, where `draws/frame` agrees within 5 %.
 

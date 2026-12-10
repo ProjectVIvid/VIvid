@@ -18067,7 +18067,7 @@ impl Host {
     /// How long between sweeps made behind flights ([`late_free_present`]).
     /// Each settles everything in the air first, and that frame took 36 to
     /// 82 ms instead of ~31 on an RTX 5070 Ti: at every 1.5 s, the 0.7
-    /// frames a second over 50 ms that made the prison stutter; without
+    /// frames a second over 50 ms that made an interior stutter; without
     /// sweeps, none. So while memory is not pressed they come every
     /// `VICTORY_SWEEP_EVERY_MS` (15,000 by default; 1,500 as before), and
     /// every 1.5 s while it is: the PC's memory under the residency
