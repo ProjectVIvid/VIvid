@@ -4,8 +4,8 @@ Runs an Xbox Series title natively on Windows, from files you supply. It is a co
 the console's shaders are translated to DXIL and its runtime is rebuilt on Direct3D 12.
 
 **VIvid is a modified version of [LNX-victory](https://github.com/Linox-IDK/LNX-victory)** (GPL-3.0),
-tuned for **AMD Radeon RX 6000 cards with 12 GB and 32 GB of RAM**: a console-style locked 30 fps
-(`VICTORY_PACE=auto`), raw constant-buffer reads on AMD (`VICTORY_PORT_CBV`), classic PC-style keyboard
+tuned for **AMD Radeon RX 6000 cards with 12 GB and 32 GB of RAM**: an optional console-style locked 30 fps
+(`VICTORY_PACE=auto`, one click in the launcher; off by default), raw constant-buffer reads on AMD (`VICTORY_PORT_CBV`), classic PC-style keyboard
 and mouse bindings with sections for menus, the map, the phone, vehicles, aircraft and more, key
 prompts drawn from your bindings (mouse buttons as a mouse), and notes from the tuning in
 [`docs/notes`](docs/notes). The launcher is `VIvid.exe` and the program it starts `vivid.exe`; the switches keep their `VICTORY_` names.

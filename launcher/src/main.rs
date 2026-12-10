@@ -8,6 +8,7 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 mod card;
+mod game_settings;
 mod settings;
 mod setup;
 mod update;
@@ -300,7 +301,8 @@ struct App {
     /// the sidebar folded to a strip of icons
     collapsed: bool,
     /// the game's small logo for the library, only once its folder is picked
-    game_icon: Option<TextureHandle>,
+    game_icon: Option<TextureHandle>,    /// SETTINGS: 0 GAME, 1 LAUNCHER
+    settings_page: usize,
 }
 
 impl App {
@@ -368,6 +370,7 @@ impl App {
             setup,
             collapsed: std::env::var_os("LAUNCHER_COLLAPSED").is_some(),
             game_icon: None,
+            settings_page: 0,
         };
         app.load_art(&cc.egui_ctx);
         app
@@ -389,6 +392,18 @@ impl App {
             None
         };
 
+    }
+
+    /// What the card can do, for which game settings apply (NVIDIA from nvidia-smi or the PC check).
+    fn card(&self) -> game_settings::Card {
+        if let Some(c) = card::detect() {
+            return game_settings::Card::from_name(&c.name, true);
+        }
+        let sys = self.sys.lock().unwrap().clone();
+        match sys.as_ref().and_then(|s| s.gpu().cloned()) {
+            Some(g) => game_settings::Card::from_name(&g.name, g.vendor == setup::Vendor::Nvidia),
+            None => game_settings::Card::default(),
+        }
     }
 
     /// The files this PC still needs, once the PC is known.
@@ -429,6 +444,8 @@ impl App {
         const KEPT: [&str; 10] = ["VICTORY_MENU_PAD", "VICTORY_HOME", "VICTORY_ADAPTER", "VICTORY_CONFIG", "VICTORY_GAME_DIR", "VICTORY_CACHE_DIR", "VICTORY_DATA_DIR", "VICTORY_STREAMLINE_DIR", "VICTORY_FIDELITYFX_DIR", "VICTORY_LOG"];
         let mut words: Vec<String> = args.split_whitespace().map(str::to_string).collect();
         let mut extra_more = Vec::new();
+        // SETTINGS > GAME, before the launch arguments, which win
+        game_settings::apply(&self.cfg.game, self.card(), &mut words, &mut extra_more);
         for w in self.cfg.env.split_whitespace() {
             if let Some((k, v)) = w.split_once('=') {
                 cmd.env(k, v);
@@ -1046,6 +1063,17 @@ impl App {
             ui.painter().rect_filled(egui::Rect::from_min_size(pp, g.size()).expand2(Vec2::new(6.0, 3.0)), CornerRadius::same(4), Color32::from_black_alpha(200));
             ly += g.size().y + 8.0;
             ui.painter().galley(pp, g, Color32::from_rgb(215, 212, 208));
+        }
+        // the FPS limit, one click away: No limit, 30 (smooth), 60 in turn (SETTINGS > GAME has the rest)
+        {
+            use game_settings as gs;
+            let now = gs::index(&gs::FPS, &self.cfg.game.fps);
+            let label = format!("FPS limit: {}", gs::FPS[now].label);
+            if let Some(_) = settings::chips(ui, "fps-quick", x + 2.0 + 205.0 + 54.0, ly + 13.0, &[label.as_str()], 1, true) {
+                self.cfg.game.fps = gs::FPS[(now + 1) % gs::FPS.len()].key.to_string();
+                self.cfg.save();
+                self.status = format!("FPS limit: {}. It applies the next time you press PLAY.", gs::FPS[(now + 1) % gs::FPS.len()].label);
+            }
         }
         // ---- notes beside the buttons ----
         let ink = Color32::from_rgb(240, 235, 230);

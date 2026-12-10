@@ -61,11 +61,13 @@ pub struct Config {
     pub show_console: bool,
     /// The first-run setup was finished (or skipped) on this PC
     pub setup_done: bool,
+    /// SETTINGS > GAME: FPS limit, frame generation, upscaling, ray tracing, console mode
+    pub game: crate::game_settings::GameSettings,
 }
 
 impl Config {
     pub fn load() -> Config {
-        let mut c = Config { game_dir: DEFAULT_GAME.into(), launch_args: String::new(), env: String::new(), name: "Player".into(), auto_update: portable().is_none(), show_console: false, setup_done: false };
+        let mut c = Config { game_dir: DEFAULT_GAME.into(), launch_args: String::new(), env: String::new(), name: "Player".into(), auto_update: portable().is_none(), show_console: false, setup_done: false, game: Default::default() };
         if let Ok(t) = std::fs::read_to_string(home("launcher.cfg")) {
             for line in t.lines() {
                 if let Some((k, v)) = line.split_once('=') {
@@ -77,6 +79,11 @@ impl Config {
                         "auto_update" => c.auto_update = v.trim() != "0",
                         "show_console" => c.show_console = v.trim() == "1",
                         "setup_done" => c.setup_done = v.trim() == "1",
+                        "fps_limit" => c.game.fps = v.trim().into(),
+                        "frame_gen" => c.game.frame_gen = v.trim().into(),
+                        "upscaling" => c.game.upscaling = v.trim().into(),
+                        "ray_tracing" => c.game.ray_tracing = v.trim().into(),
+                        "console" => c.game.console = v.trim().into(),
                         _ => {}
                     }
                 }
@@ -90,8 +97,8 @@ impl Config {
 
     pub fn save(&self) {
         let t = format!(
-            "game_dir = {}\nlaunch_args = {}\nenv = {}\nname = {}\nauto_update = {}\nshow_console = {}\nsetup_done = {}\n",
-            self.game_dir, self.launch_args, self.env, self.name, u8::from(self.auto_update), u8::from(self.show_console), u8::from(self.setup_done)
+            "game_dir = {}\nlaunch_args = {}\nenv = {}\nname = {}\nauto_update = {}\nshow_console = {}\nsetup_done = {}\nfps_limit = {}\nframe_gen = {}\nupscaling = {}\nray_tracing = {}\nconsole = {}\n",
+            self.game_dir, self.launch_args, self.env, self.name, u8::from(self.auto_update), u8::from(self.show_console), u8::from(self.setup_done), self.game.fps, self.game.frame_gen, self.game.upscaling, self.game.ray_tracing, self.game.console
         );
         let _ = std::fs::write(home("launcher.cfg"), t);
     }
@@ -509,6 +516,37 @@ pub fn short(path: &str, n: usize) -> String {
     }
 }
 
+/// A row of one-click choices, right-aligned at `right` and centred on `cy`. Gives the one clicked.
+pub fn chips(ui: &mut egui::Ui, id: &str, right: f32, cy: f32, labels: &[&str], on: usize, enabled: bool) -> Option<usize> {
+    let font = FontId::proportional(11.0);
+    let widths: Vec<f32> = labels.iter().map(|l| ui.painter().layout_no_wrap(l.to_string(), font.clone(), Color32::WHITE).size().x + 22.0).collect();
+    let total: f32 = widths.iter().sum::<f32>() + 6.0 * (labels.len() as f32 - 1.0);
+    let mut x = right - total;
+    let mut hit = None;
+    for (i, (l, w)) in labels.iter().zip(&widths).enumerate() {
+        let r = egui::Rect::from_min_size(egui::pos2(x, cy - 13.0), Vec2::new(*w, 26.0));
+        let resp = ui.interact(r, egui::Id::new((id, i)), if enabled { egui::Sense::click() } else { egui::Sense::hover() });
+        let sel = i == on;
+        let (fill, ink, edge) = if !enabled {
+            (Color32::from_rgb(26, 26, 30), Color32::from_rgb(95, 95, 102), Color32::from_rgb(52, 52, 58))
+        } else if sel {
+            (Color32::from_rgb(255, 92, 170), Color32::WHITE, Color32::from_rgb(255, 92, 170))
+        } else if resp.hovered() {
+            (Color32::from_rgb(52, 50, 60), Color32::WHITE, Color32::from_rgb(130, 126, 140))
+        } else {
+            (Color32::from_rgba_unmultiplied(18, 16, 24, 225), Color32::from_rgb(215, 212, 222), Color32::from_rgb(88, 86, 98))
+        };
+        ui.painter().rect_filled(r, CornerRadius::same(13), fill);
+        ui.painter().rect_stroke(r, CornerRadius::same(13), Stroke::new(1.0, edge), egui::StrokeKind::Inside);
+        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, *l, font.clone(), ink);
+        if enabled && resp.clicked() {
+            hit = Some(i);
+        }
+        x += w + 6.0;
+    }
+    hit
+}
+
 impl App {
     /// One row: title and description on the left; the caller draws the control on the right.
     fn row(&self, ui: &egui::Ui, x0: f32, x1: f32, y: f32, title: &str, desc: &str) {
@@ -518,7 +556,7 @@ impl App {
         p.line_segment([egui::pos2(x0, y + 43.0), egui::pos2(x1, y + 43.0)], Stroke::new(1.0, Color32::from_rgb(52, 52, 56)));
     }
 
-    /// SETTINGS: one page, one row per thing.
+    /// SETTINGS: GAME (what the game runs with) and LAUNCHER (the folder, files, updates, setup).
     pub fn settings_content(&mut self, ui: &mut egui::Ui, full: egui::Rect, side: f32) {
         let (x0, x1) = (full.min.x + side + 56.0, full.max.x - 56.0);
         let ctx = ui.ctx().clone();
@@ -530,11 +568,95 @@ impl App {
             self.cfg.save();
             self.load_art(&ctx);
         }
+
+        // the two pages, as small tabs
+        let mut tx = x0;
+        for (i, label) in ["GAME", "LAUNCHER"].into_iter().enumerate() {
+            let on = self.settings_page == i;
+            let g = ui.painter().layout_no_wrap(tracked(label), bold(11.5), Color32::WHITE);
+            let r = egui::Rect::from_min_size(egui::pos2(tx, 82.0), g.size() + Vec2::new(0.0, 8.0));
+            if ui.interact(r.expand(6.0), egui::Id::new(("settings-page", i)), egui::Sense::click()).clicked() {
+                self.settings_page = i;
+            }
+            ui.painter().galley(egui::pos2(tx, 82.0), g, if on { Color32::WHITE } else { Color32::from_rgb(150, 146, 160) });
+            if on {
+                ui.painter().rect_filled(egui::Rect::from_min_size(egui::pos2(tx, r.max.y + 1.0), Vec2::new(r.width(), 2.0)), 1.0, Color32::from_rgb(255, 92, 170));
+            }
+            tx = r.max.x + 26.0;
+        }
+        let step = 44.0;
+        let mut y = 112.0;
+
+        if self.settings_page == 0 {
+            let card = self.card();
+            // the settings picked for the card
+            let name = self.profiles[self.chosen].name.clone();
+            self.row(ui, x0, x1, y, "Settings for this card", &short(&name, 64));
+            if ghost(ui, x1, y + 22.0, "CHANGE", self.profiles.len() > 1).1 {
+                self.chosen = (self.chosen + 1) % self.profiles.len();
+            }
+            y += step;
+            let mut changed = false;
+            let mut pick = |ui: &mut egui::Ui, me: &Self, y: f32, title: &str, desc: &str, id: &str, list: &[crate::game_settings::Choice], value: &str, enabled: bool| -> Option<String> {
+                me.row(ui, x0, x1, y, title, desc);
+                let labels: Vec<&str> = list.iter().map(|c| c.label).collect();
+                chips(ui, id, x1, y + 22.0, &labels, crate::game_settings::index(list, value), enabled).map(|i| list[i].key.to_string())
+            };
+            use crate::game_settings as gs;
+            if let Some(v) = pick(ui, self, y, "FPS limit", "30 holds every frame the same time: smoothest", "fps", &gs::FPS, &self.cfg.game.fps.clone(), true) {
+                self.cfg.game.fps = v;
+                changed = true;
+            }
+            y += step;
+            let fg_desc = if card.frame_gen { "Doubles the frames shown (NVIDIA RTX 40 and 50)" } else { "Needs an NVIDIA RTX 40 or 50 card" };
+            if let Some(v) = pick(ui, self, y, "Frame generation", fg_desc, "fg", &gs::TRI, &self.cfg.game.frame_gen.clone(), card.frame_gen) {
+                self.cfg.game.frame_gen = v;
+                changed = true;
+            }
+            y += step;
+            let up_desc = if card.nvidia { "NVIDIA DLSS: Quality is sharpest" } else { "NVIDIA only: Radeon uses the game's own" };
+            if let Some(v) = pick(ui, self, y, "Upscaling", up_desc, "up", &gs::UPSCALING, &self.cfg.game.upscaling.clone(), card.nvidia) {
+                self.cfg.game.upscaling = v;
+                changed = true;
+            }
+            y += step;
+            let rt_desc = if card.nvidia { "Lighting and shadows; slower, 20 GB RAM+" } else { "NVIDIA only for now" };
+            if let Some(v) = pick(ui, self, y, "Ray tracing", rt_desc, "rt", &gs::TRI, &self.cfg.game.ray_tracing.clone(), card.nvidia) {
+                self.cfg.game.ray_tracing = v;
+                changed = true;
+            }
+            y += step;
+            if let Some(v) = pick(ui, self, y, "Console mode", "Series X is sharper but heavier", "console", &gs::CONSOLE, &self.cfg.game.console.clone(), true) {
+                self.cfg.game.console = v;
+                changed = true;
+            }
+            y += step;
+            if changed {
+                self.cfg.save();
+            }
+            // launch arguments
+            self.row(ui, x0, x1, y, "Launch arguments", "For testing: -WarmAll, VICTORY_...=1. These win");
+            let r = egui::Rect::from_min_max(egui::pos2(x1 - 260.0, y + 6.0), egui::pos2(x1, y + 38.0));
+            let edited = ui
+                .scope_builder(egui::UiBuilder::new().max_rect(r), |ui| {
+                    ui.add_sized(r.size(), egui::TextEdit::singleline(&mut self.cfg.launch_args).hint_text("e.g. -WarmAll").vertical_align(egui::Align::Center)).changed()
+                })
+                .inner;
+            if edited {
+                self.cfg.save();
+            }
+            ui.painter().text(
+                egui::pos2(x0, full.max.y - 50.0),
+                egui::Align2::LEFT_CENTER,
+                "Changes apply the next time you press PLAY.",
+                FontId::proportional(10.0),
+                Color32::from_rgb(130, 128, 138),
+            );
+            return;
+        }
+
         let dir = self.cfg.game_dir.clone();
         let have_game = crate::setup::is_game_folder(Path::new(&dir));
-        let mut y = 84.0;
-        let step = 44.0;
-
         // the game folder
         self.row(ui, x0, x1, y, "Game folder", &if dir.is_empty() { "Not picked yet".to_string() } else { short(&dir, 70) });
         let (left, browse) = ghost(ui, x1, y + 22.0, "BROWSE", !running);
@@ -575,27 +697,6 @@ impl App {
         }
         y += step;
 
-        // the profile
-        let name = self.profiles[self.chosen].name.clone();
-        self.row(ui, x0, x1, y, "Game settings", &format!("{} (the first one is picked for this PC)", short(&name, 70)));
-        if ghost(ui, x1, y + 22.0, "CHANGE", self.profiles.len() > 1).1 {
-            self.chosen = (self.chosen + 1) % self.profiles.len();
-        }
-        y += step;
-
-        // launch arguments
-        self.row(ui, x0, x1, y, "Launch arguments", "Added to the settings above: -WarmAll, -NoFG, VICTORY_...=1 (spaces between). Yours win");
-        let r = egui::Rect::from_min_max(egui::pos2(x1 - 260.0, y + 6.0), egui::pos2(x1, y + 38.0));
-        let changed = ui
-            .scope_builder(egui::UiBuilder::new().max_rect(r), |ui| {
-                ui.add_sized(r.size(), egui::TextEdit::singleline(&mut self.cfg.launch_args).hint_text("e.g. -WarmAll").vertical_align(egui::Align::Center)).changed()
-            })
-            .inner;
-        if changed {
-            self.cfg.save();
-        }
-        y += step;
-
         // the debug console
         self.row(ui, x0, x1, y, "Show the log window", "A window with the live log while playing (the log file is written either way)");
         if tick(ui, x1, y + 22.0, self.cfg.show_console, true) {
@@ -605,7 +706,7 @@ impl App {
         y += step;
 
         // logs and the shader cache
-        self.row(ui, x0, x1, y, "Logs and shader cache", "Open the run logs, or build every shader ahead (about 20 minutes, the game closes when done)");
+        self.row(ui, x0, x1, y, "Logs and shader cache", "Open the run logs, or build every shader ahead (about 20 minutes)");
         let (left, warm) = ghost(ui, x1, y + 22.0, "WARM CACHE", true);
         if ghost(ui, left - 10.0, y + 22.0, "OPEN LOGS", true).1 {
             let logs = if portable().is_some() { crate::card::victory_home().join("logs") } else { PathBuf::from(r"E:\XCL\logs") };
