@@ -12,10 +12,6 @@ The repository is public (since 2026-12-10). Before anything is pushed:
    ```
    Some hits are needed for the port to work (the executable's file name, the title ID in data paths, the
    archive format) and stay.
-   One credit comment in `crates/victory-shader/src/emit/lower.rs` (near line 254) still names two other
-   ports' organisations. Any change to the translator's source changes the shader cache's key, so every
-   shader is translated again on the next start (about 15 minutes). Neutralise it together with the next
-   real change to the translator.
 3. **No personal details.** No user names, e-mail addresses or personal folders in the notes or scripts.
    Commits use the account's GitHub no-reply address. The local branch `history-local` keeps the old
    history with the old wording: never push it.
