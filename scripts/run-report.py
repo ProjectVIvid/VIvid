@@ -42,6 +42,15 @@ MEMORY = re.compile(r"memory now: committed (\d+) MB, the card's own (\d+) MB in
 CARD_BUSY = re.compile(r"the card about (\d+)% busy")
 SUBMIT = re.compile(r"preparing per frame, the submitting thread: " + NUM + r" ms")
 MARK = re.compile(r"PLAYER MARK (\d+): ([a-z ]+)")
+# The card's own time per frame (card meter, written about a second after the frames it measures).
+CARD_MS = re.compile(r"card's time per frame by kind of list.*?: " + NUM + r" ms in the title's (\d+) lists.*?" + NUM
+                     + r" ms in (\d+) of our lists that bring.*?" + NUM + r" ms in (\d+) of our compare")
+# A frame held up for pipelines made on the spot.
+PIPE_WAIT = re.compile(r"(?:this frame waited its most for them.*?waited_ms=|a pass over the screen was waited for.*? ms=)(\d+)")
+# New card memory waited for: a running total, so its growth in a second is that second's wait.
+MEM_WAIT = re.compile(r"new memory waited for \(VICTORY_WAIT_RESIDENT=0: not\), since the start: (\d+) times, " + NUM + r" ms")
+# One frame takes 1/30 s at a steady 30.
+FRAME_30 = 1000 / 30
 # Warnings that point at things a player sees: (pattern, what it means).
 SIGNS = [
     ("the card has no room for more; they wait", "video memory full: textures wait (blurry or missing detail)"),
@@ -64,7 +73,8 @@ def when(line):
 
 def parse(path):
     run = {"path": path, "intervals": [], "seconds": [], "queue": [], "memory": [], "busy": [], "submit": [],
-           "marks": [], "signs": {}, "first": None, "last": None, "switches": ""}
+           "marks": [], "signs": {}, "first": None, "last": None, "switches": "", "card_ms": [], "pipe_waits": [],
+           "mem_waits": []}
     with open(path, encoding="utf-8", errors="replace") as f:
         for raw in f:
             line = ANSI.sub("", raw)
@@ -97,6 +107,12 @@ def parse(path):
                 run["busy"].append((t, int(m.group(1))))
             if (m := SUBMIT.search(line)):
                 run["submit"].append((t, float(m.group(1))))
+            if (m := CARD_MS.search(line)):
+                run["card_ms"].append((t, float(m.group(1)) + float(m.group(3)) + float(m.group(5)), int(m.group(2))))
+            if (m := PIPE_WAIT.search(line)):
+                run["pipe_waits"].append((t, int(m.group(1))))
+            if (m := MEM_WAIT.search(line)):
+                run["mem_waits"].append((t, float(m.group(2))))
             if (m := MARK.search(line)):
                 run["marks"].append((t, int(m.group(1)), m.group(2)))
             if " WARN " in line or " ERROR " in line or "panicked" in line:
@@ -185,6 +201,71 @@ def value(s, key, digits):
     return fmt(s[key], digits=digits)
 
 
+def why_slow(run, play):
+    """Every second of play below a steady 30 (its frames over 1/30 s at the 95th percentile), and what held it up:
+    the graphics card (its own work over 1/30 s a frame), the port's preparing on the CPU (over 1/30 s), both,
+    or a one-off: pipelines made on the spot, new card memory waited for, or streaming."""
+    def within(items, t, before, after):
+        return [x for x in items if -before <= (x[0] - t).total_seconds() <= after]
+    play_secs = [s for s in run["seconds"] if any(abs((s["t"] - i["t"]).total_seconds()) <= 5 for i in play) and s["frames"] > 0]
+    slow = [s for s in play_secs if s["p95"] > FRAME_30 + 1]
+    causes = {}
+    hitch_causes = {}
+    mem = run["mem_waits"]
+    for s in slow:
+        t = s["t"]
+        card = [v for _, v, lists in within(run["card_ms"], t, 0, 2.5) if lists >= 10]
+        prep = [v for _, v in within(run["submit"], t, 1, 1)]
+        card_v = max(card) if card else None
+        prep_v = max(prep) if prep else None
+        pipe = within(run["pipe_waits"], t, 1, 0.5)
+        grew = 0.0
+        before = [v for (u, v) in mem if (t - u).total_seconds() >= 0.5]
+        after = [v for (u, v) in mem if (u - t).total_seconds() >= -0.5]
+        if before and after:
+            grew = max(0.0, after[0] - before[-1])
+        loading = any(abs((i["t"] - t).total_seconds()) <= 5 and (i["textures_mb"] > 80) for i in play)
+        if s["longest"] >= 100:
+            if pipe:
+                why = "pipelines made on the spot"
+            elif grew >= 50:
+                why = "new card memory waited for"
+            elif loading:
+                why = "streaming (heavy texture loading)"
+            else:
+                why = "other (one long frame)"
+            hitch_causes[why] = hitch_causes.get(why, 0) + s["over100"]
+        gpu = card_v is not None and card_v > FRAME_30 - 2
+        cpu = prep_v is not None and prep_v > FRAME_30 - 2
+        if gpu and cpu:
+            kind = "both the graphics card and the CPU side"
+        elif gpu:
+            kind = "the graphics card"
+        elif cpu:
+            kind = "the CPU side (the port's preparing)"
+        elif s["longest"] >= 100:
+            kind = "one-off long frames (see below)"
+        else:
+            kind = "neither alone (they wait on each other)"
+        causes[kind] = causes.get(kind, 0) + 1
+    card_all = [v for _, v, lists in run["card_ms"] if lists >= 10]
+    prep_all = [v for t, v in run["submit"] if any(abs((t - i["t"]).total_seconds()) <= 5 for i in play)]
+    out = ["Why play fell below 30 fps (each second whose 95th-percentile frame took over 1/30 s):"]
+    out.append(f"  seconds of play: {len(play_secs)}, below a steady 30: {len(slow)} ({100 * len(slow) / max(1, len(play_secs)):.0f} %)")
+    out.append(f"  graphics card's work per frame: median {fmt(pct(card_all, 50))} ms, 90th percentile {fmt(pct(card_all, 90))} ms")
+    out.append(f"  CPU side (preparing) per frame: median {fmt(pct(prep_all, 50))} ms, 90th percentile {fmt(pct(prep_all, 90))} ms")
+    out.append(f"  (a steady 30 needs both under {FRAME_30:.1f} ms)")
+    out.append("  held up by:")
+    for kind, n in sorted(causes.items(), key=lambda kv: -kv[1]):
+        out.append(f"    {100 * n / max(1, len(slow)):5.1f} %  {kind}  ({n} s)")
+    out.append("  frames over 100 ms, by what was going on:")
+    if not hitch_causes:
+        out.append("    none")
+    for why, n in sorted(hitch_causes.items(), key=lambda kv: -kv[1]):
+        out.append(f"    {n:6}  {why}")
+    return out
+
+
 def report(run, older=None):
     s, play, heavy = summary(run)
     out = [f"Run report: {os.path.basename(run['path'])}"]
@@ -223,6 +304,8 @@ def report(run, older=None):
                    f"{oldest} frames; draws dropped up to {dropped}; copies up to {copies:.0f} MB per frame")
         for m in signs:
             out.append(f"       nearby: {m}")
+    out.append("")
+    out.extend(why_slow(run, play))
     out.append("")
     out.append("Worst stretches of play (5 s each, slowest first):")
     for i in sorted(play, key=lambda i: i["fps"])[:8]:
