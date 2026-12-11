@@ -16,6 +16,8 @@ mod shader;
 mod translate;
 #[cfg(windows)]
 mod warm;
+#[cfg(windows)]
+mod warm_check;
 
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
@@ -498,6 +500,12 @@ enum Command {
     /// shaders are made again as the game goes, or with `preload`.
     #[cfg(windows)]
     ClearShaders,
+    /// Whether the shaders and pipelines need warming (a preload) before
+    /// play: one line, `not needed`, or `needed: <why>` (nothing warmed yet,
+    /// shaders translated differently since, another card or graphics
+    /// driver). The launcher asks it after an install or update.
+    #[cfg(windows)]
+    WarmCheck,
     /// Play: the title with this fork's settings, as a start with no
     /// command at all does (a double click on the program beside the
     /// title's `game_scarlett_master.exe`). F1 in the game is the settings
@@ -792,6 +800,8 @@ fn main() -> Result<()> {
             );
             warm::run(jobs, None, false, used, None)?;
             warm::into_library(jobs)?;
+            // what this preload made everything for, for `warm-check`
+            warm_check::keep(&pipelines);
             // Taken again: the preload itself wrote the shaders, marks and library it depends on.
             if stamp.is_some() {
                 preload_stamp::keep(&pipelines, &preload_stamp::now(&paths, &pipelines));
@@ -800,6 +810,11 @@ fn main() -> Result<()> {
         }
         #[cfg(windows)]
         Command::ClearShaders => play::clear_shaders(),
+        #[cfg(windows)]
+        Command::WarmCheck => {
+            println!("{}", warm_check::check(&warm::folder()?));
+            Ok(())
+        }
         #[cfg(windows)]
         Command::Play(_) => unreachable!("handled above"),
         #[cfg(windows)]

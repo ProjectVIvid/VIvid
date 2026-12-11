@@ -302,6 +302,8 @@ struct App {
     fresh_build: bool,
     /// SETUP step 4: warm the shaders and pipelines when the setup is finished
     warm_on_finish: bool,
+    /// the port's answer: do the shaders and pipelines need warming
+    warm_check: settings::WarmCheck,
     /// the sidebar folded to a strip of icons
     collapsed: bool,
     /// the game's small logo for the library, only once its folder is picked
@@ -352,9 +354,14 @@ impl App {
             update::start_menu(PathBuf::from(&cfg.game_dir));
         }
         let build = settings::build_id();
+        // a new build opens the setup only once the port says it needs warming (see `ui`)
         let fresh_build = settings::portable().is_some() && cfg.setup_done && cfg.build_seen != build;
-        let warm_on_finish = cfg.warmed != build;
-        let setup = settings::portable().is_some() && (!cfg.setup_done || fresh_build || !setup::is_game_folder(Path::new(&cfg.game_dir)));
+        let warm_on_finish = true;
+        let warm_check: settings::WarmCheck = Default::default();
+        if settings::portable().is_some() {
+            settings::warm_check(&cfg.env, warm_check.clone(), cc.egui_ctx.clone());
+        }
+        let setup = settings::portable().is_some() && (!cfg.setup_done || !setup::is_game_folder(Path::new(&cfg.game_dir)));
         let tab = if std::env::var_os("LAUNCHER_TAB").is_some() { Tab::Settings } else { Tab::Play };
         let mut app = App {
             mark,
@@ -377,6 +384,7 @@ impl App {
             setup,
             fresh_build,
             warm_on_finish,
+            warm_check,
             collapsed: std::env::var_os("LAUNCHER_COLLAPSED").is_some(),
             game_icon: None,
             settings_page: 0,
@@ -1014,10 +1022,14 @@ impl App {
         // 4: the shaders and pipelines, made ahead so the first runs do not stop to make them
         let y = ty + 16.0;
         step(y, "4", "Shaders and pipelines");
-        let warmed = self.cfg.warmed == settings::build_id();
-        let (line, c) = if warmed {
-            ("Warmed for this build. You can warm them again in SETTINGS > LAUNCHER.".to_string(), green)
+        let check = self.warm_check.lock().unwrap().clone();
+        let needed = check.as_ref().is_some_and(|c| c.0);
+        let (line, c) = if check.is_none() {
+            ("Checking whether this build needs them warmed…".to_string(), dim)
+        } else if !needed {
+            ("Ready: nothing to warm for this build. You can warm them again in SETTINGS > LAUNCHER.".to_string(), green)
         } else {
+            let why = check.as_ref().map(|c| c.1.clone()).unwrap_or_default();
             let time = match &sys {
                 Some(s) => {
                     let (lo, hi) = setup::warm_minutes(s);
@@ -1025,14 +1037,16 @@ impl App {
                 }
                 None => "a while (the PC check tells how long)".to_string(),
             };
-            (format!("Not warmed for this build yet. Warming takes {time}; without it the first runs stutter while their pipelines are made."), ORANGE)
+            (format!("Warming needed ({why}). It takes {time}; without it the first start does it before the game opens."), ORANGE)
         };
         let g = p.layout(line, FontId::proportional(11.0), c, x1 - tx - 60.0);
         let gh = g.size().y;
         p.galley(egui::pos2(tx, y + 15.0), g, c);
-        p.text(egui::pos2(tx, y + 24.0 + gh), egui::Align2::LEFT_CENTER, "Warm them when I finish the setup", FontId::proportional(11.5), ink);
-        if settings::tick(ui, x1, y + 24.0 + gh, self.warm_on_finish, true) {
-            self.warm_on_finish = !self.warm_on_finish;
+        if needed {
+            p.text(egui::pos2(tx, y + 24.0 + gh), egui::Align2::LEFT_CENTER, "Warm them when I finish the setup", FontId::proportional(11.5), ink);
+            if settings::tick(ui, x1, y + 24.0 + gh, self.warm_on_finish, true) {
+                self.warm_on_finish = !self.warm_on_finish;
+            }
         }
         let ty = y + 40.0 + gh;
 
@@ -1048,7 +1062,7 @@ impl App {
             self.setup = false;
             self.tab = Tab::Play;
             self.status = if missing.is_empty() { "All set. Press PLAY.".into() } else { "Set up. Some files are still missing: SETTINGS > Run setup gets them.".into() };
-            if self.warm_on_finish && self.cfg.warmed != settings::build_id() && !settings::RUNNING.load(std::sync::atomic::Ordering::Relaxed) {
+            if self.warm_on_finish && needed && !settings::RUNNING.load(std::sync::atomic::Ordering::Relaxed) {
                 let p = self.profiles[self.chosen].clone();
                 if !p.warm.is_empty() {
                     self.run_script(&p.warm, &p.warm_args);
@@ -1204,8 +1218,22 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         if settings::WARM_DONE.swap(false, std::sync::atomic::Ordering::Relaxed) {
-            self.cfg.warmed = settings::build_id();
             self.status = "Shaders and pipelines warmed. Press PLAY.".into();
+            settings::warm_check(&self.cfg.env, self.warm_check.clone(), ui.ctx().clone());
+        }
+        // a new build (an install or update): the setup opens only when the port says it needs warming;
+        // else it is taken as seen
+        if self.fresh_build && !self.setup {
+            let answer = self.warm_check.lock().unwrap().clone();
+            match answer {
+                Some((true, _)) => self.setup = true,
+                Some((false, _)) => {
+                    self.fresh_build = false;
+                    self.cfg.build_seen = settings::build_id();
+                    self.cfg.save();
+                }
+                None => {}
+            }
         }
         let full = ui.max_rect();
         let (w, h) = (full.width(), full.height());

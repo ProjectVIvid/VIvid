@@ -64,10 +64,42 @@ pub struct Config {
     /// SETTINGS > GAME: FPS limit, frame generation, upscaling, ray tracing, console mode
     pub game: crate::game_settings::GameSettings,
     /// The build ([`build_id`]) the setup was last finished for: a new one (an install or an update) opens
-    /// the setup again, with the warm-up offered
+    /// the setup again when its shaders and pipelines need warming ([`warm_check`])
     pub build_seen: String,
-    /// The build whose shaders and pipelines were last warmed to the end
-    pub warmed: String,
+}
+
+/// What the port says of its shaders and pipelines (`vivid warm-check`): `None` while it is asked,
+/// else whether they need warming and why. They do only when this build translates shaders differently
+/// from the last warm-up, or the card or its graphics driver changed, or nothing was warmed yet: an
+/// update that leaves the translator alone needs none.
+pub type WarmCheck = Arc<Mutex<Option<(bool, String)>>>;
+
+/// Asks the port in the background (with the install's own paths, `env`).
+pub fn warm_check(env: &str, out: WarmCheck, ctx: egui::Context) {
+    *out.lock().unwrap() = None;
+    let env = env.to_string();
+    std::thread::spawn(move || {
+        let answer = (|| {
+            let root = portable()?;
+            let mut cmd = Command::new(root.join(r"target\release\vivid.exe"));
+            cmd.arg("warm-check").current_dir(root).creation_flags(0x0800_0000);
+            for w in env.split_whitespace() {
+                if let Some((k, v)) = w.split_once('=') {
+                    cmd.env(k, v);
+                }
+            }
+            let o = cmd.output().ok()?;
+            let text = String::from_utf8_lossy(&o.stdout);
+            let line = text.lines().rev().find(|l| l.starts_with("needed") || l.starts_with("not needed"))?.trim().to_string();
+            Some(match line.strip_prefix("needed: ") {
+                Some(why) => (true, why.to_string()),
+                None => (false, String::new()),
+            })
+        })();
+        // a port that cannot say (an older build): offered, as before
+        *out.lock().unwrap() = Some(answer.unwrap_or((true, "this build of the port cannot tell".into())));
+        ctx.request_repaint();
+    });
 }
 
 /// What identifies this install's game build: the release, and the port's size and time (a rebuilt
@@ -82,7 +114,7 @@ pub fn build_id() -> String {
 
 impl Config {
     pub fn load() -> Config {
-        let mut c = Config { game_dir: DEFAULT_GAME.into(), launch_args: String::new(), env: String::new(), name: "Player".into(), auto_update: portable().is_none(), show_console: false, setup_done: false, game: Default::default(), build_seen: String::new(), warmed: String::new() };
+        let mut c = Config { game_dir: DEFAULT_GAME.into(), launch_args: String::new(), env: String::new(), name: "Player".into(), auto_update: portable().is_none(), show_console: false, setup_done: false, game: Default::default(), build_seen: String::new() };
         if let Ok(t) = std::fs::read_to_string(home("launcher.cfg")) {
             for line in t.lines() {
                 if let Some((k, v)) = line.split_once('=') {
@@ -100,7 +132,6 @@ impl Config {
                         "ray_tracing" => c.game.ray_tracing = v.trim().into(),
                         "console" => c.game.console = v.trim().into(),
                         "build_seen" => c.build_seen = v.trim().into(),
-                        "warmed" => c.warmed = v.trim().into(),
                         _ => {}
                     }
                 }
@@ -114,8 +145,8 @@ impl Config {
 
     pub fn save(&self) {
         let t = format!(
-            "game_dir = {}\nlaunch_args = {}\nenv = {}\nname = {}\nauto_update = {}\nshow_console = {}\nsetup_done = {}\nfps_limit = {}\nframe_gen = {}\nupscaling = {}\nray_tracing = {}\nconsole = {}\nbuild_seen = {}\nwarmed = {}\n",
-            self.game_dir, self.launch_args, self.env, self.name, u8::from(self.auto_update), u8::from(self.show_console), u8::from(self.setup_done), self.game.fps, self.game.frame_gen, self.game.upscaling, self.game.ray_tracing, self.game.console, self.build_seen, self.warmed
+            "game_dir = {}\nlaunch_args = {}\nenv = {}\nname = {}\nauto_update = {}\nshow_console = {}\nsetup_done = {}\nfps_limit = {}\nframe_gen = {}\nupscaling = {}\nray_tracing = {}\nconsole = {}\nbuild_seen = {}\n",
+            self.game_dir, self.launch_args, self.env, self.name, u8::from(self.auto_update), u8::from(self.show_console), u8::from(self.setup_done), self.game.fps, self.game.frame_gen, self.game.upscaling, self.game.ray_tracing, self.game.console, self.build_seen
         );
         let _ = std::fs::write(home("launcher.cfg"), t);
     }
@@ -127,7 +158,7 @@ pub static LAST_EXIT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI6
 pub static RUN_ENDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// The run is a warm-up (-WarmAll), and how far it is, in percent (above 100: not known yet).
-/// A warm-up ended well since the last look (the app takes the new `warmed` into its own config).
+/// A warm-up ended well since the last look (the app asks [`warm_check`] again).
 pub static WARM_DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub static WARMING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub static WARM_PCT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
@@ -197,7 +228,7 @@ fn watch_warm(since: std::time::SystemTime) {
 }
 
 /// Like [`track`], for a warm-up: the button shows its progress, and a warm-up that ended well marks
-/// this build warmed.
+/// the port asked again whether anything is left to warm.
 pub fn track_warm(child: std::process::Child) {
     WARM_PCT.store(u32::MAX, Ordering::Relaxed);
     WARMING.store(true, Ordering::Relaxed);
@@ -214,9 +245,6 @@ pub fn track(mut child: std::process::Child) {
         let code = child.wait().ok().and_then(|s| s.code()).unwrap_or(-1);
         LAST_EXIT.store(i64::from(code), Ordering::Relaxed);
         if WARMING.swap(false, Ordering::Relaxed) && code == 0 {
-            let mut c = Config::load();
-            c.warmed = build_id();
-            c.save();
             WARM_DONE.store(true, Ordering::Relaxed);
         }
         RUNNING.store(false, Ordering::Relaxed);
