@@ -1024,31 +1024,39 @@ impl App {
         step(y, "4", "Shaders and pipelines");
         let check = self.warm_check.lock().unwrap().clone();
         let needed = check.as_ref().is_some_and(|c| c.0);
-        let (line, c) = if check.is_none() {
-            ("Checking whether this build needs them warmed…".to_string(), dim)
+        // laid out as step 3's files: what it is, a smaller line under it, the state on the right
+        let (name, about, label, c) = if check.is_none() {
+            ("Checking this build".to_string(), "Asking the port whether its shaders and pipelines are made already".to_string(), "Checking", dim)
         } else if !needed {
-            ("Ready: nothing to warm for this build. You can warm them again in SETTINGS > LAUNCHER.".to_string(), green)
+            ("Warmed for this build".to_string(), "Nothing to do. SETTINGS > LAUNCHER can warm them again".to_string(), "Ready", green)
         } else {
             let why = check.as_ref().map(|c| c.1.clone()).unwrap_or_default();
             let time = match &sys {
                 Some(s) => {
                     let (lo, hi) = setup::warm_minutes(s);
-                    format!("about {lo}-{hi} minutes on this PC ({} cores, {} threads)", s.cores, s.threads)
+                    format!("About {lo}-{hi} minutes on this PC ({} cores, {} threads)", s.cores, s.threads)
                 }
-                None => "a while (the PC check tells how long)".to_string(),
+                None => "A while (the PC check tells how long)".to_string(),
             };
-            (format!("Warming needed ({why}). It takes {time}; without it the first start does it before the game opens."), ORANGE)
+            let mut why = why;
+            if let Some(f) = why.get(..1) {
+                why = f.to_uppercase() + &why[1..];
+            }
+            (why, format!("{time}; without it the first start does it before the game opens"), "Needed", ORANGE)
         };
-        let g = p.layout(line, FontId::proportional(11.0), c, x1 - tx - 60.0);
-        let gh = g.size().y;
-        p.galley(egui::pos2(tx, y + 15.0), g, c);
+        let ty = y + 22.0;
+        p.text(egui::pos2(tx, ty), egui::Align2::LEFT_CENTER, name, FontId::proportional(11.5), ink);
+        p.text(egui::pos2(tx, ty + 15.0), egui::Align2::LEFT_CENTER, about, FontId::proportional(10.0), dim);
+        p.text(egui::pos2(x1, ty + 7.0), egui::Align2::RIGHT_CENTER, label, bold(11.0), c);
+        let mut ty = ty + 36.0;
         if needed {
-            p.text(egui::pos2(tx, y + 24.0 + gh), egui::Align2::LEFT_CENTER, "Warm them when I finish the setup", FontId::proportional(11.5), ink);
-            if settings::tick(ui, x1, y + 24.0 + gh, self.warm_on_finish, true) {
+            p.text(egui::pos2(tx, ty), egui::Align2::LEFT_CENTER, "Warm them when I finish the setup", FontId::proportional(11.5), ink);
+            if settings::tick(ui, x1, ty, self.warm_on_finish, true) {
                 self.warm_on_finish = !self.warm_on_finish;
             }
+            ty += 22.0;
         }
-        let ty = y + 40.0 + gh;
+
 
         // the buttons at the bottom
         let by = (h - 78.0).max(ty + 8.0);
