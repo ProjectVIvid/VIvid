@@ -20,7 +20,7 @@ public static class GameWin {
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
 }
 '@
-$p = Get-Process victory -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+$p = Get-Process vivid, victory -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
 if (-not $p) { Write-Host 'no game window'; exit 1 }
 $h = $p.MainWindowHandle
 $vk = @{ Enter = 0x0D; Esc = 0x1B; Space = 0x20; Up = 0x26; Down = 0x28; Left = 0x25; Right = 0x27; Backspace = 0x08; Tab = 0x09; Shift = 0x10; W = 0x57; A = 0x41; S = 0x53; D = 0x44 }
