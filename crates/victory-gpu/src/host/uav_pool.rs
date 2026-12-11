@@ -90,6 +90,7 @@ pub(super) fn uav_bucket_size(size: u64) -> u64 {
 /// Takes a `COMMON`-state device-local UAV buffer of exact `size` bytes from
 /// [`UAV_SPARE`], falling back to [`Host::uav_buffer`] (`ahead::card_if_ready`
 /// for 64 KiB, then fresh creation).
+#[track_caller]
 pub(super) fn take_uav(host: &Host, size: u64) -> Option<ID3D12Resource> {
     if uav_pool()
         && size <= UAV_SPARE_MAX_ITEM

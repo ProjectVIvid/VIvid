@@ -63,6 +63,18 @@ fn placed_constants() -> bool {
     *ON.get_or_init(|| on() && std::env::var_os("VICTORY_PLACED_CONSTANTS").is_none_or(|v| v != "0"))
 }
 
+/// Whether the buffers of [`HostList::place_constant`] come from the pool of the lists' scratch
+/// buffers and go back to it at the list's reset (`VICTORY_PLACED_POOL=0`: made new and freed, as
+/// before). Each list made its own 64 KiB ones and freed them at its reset: 27,401 in a 4-minute
+/// benchmark round (RX 6750 XT), each about 1.2 ms on the recording threads the frame waits for,
+/// most of it waiting until its memory was mapped, and the source of the bursts of such waits the
+/// run report counts as hitches. The constants are copied in before they are read, as the pool
+/// asks of what it lends.
+pub(super) fn placed_pool() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_PLACED_POOL").is_none_or(|v| v != "0"))
+}
+
 /// Sub-mode bitflags for `VICTORY_NARROW_BARRIERS` (off by default).
 ///
 /// Accepts `1`/`all`/`on`/`true` to enable all paths, `0`/`off`/`false`/`none`
@@ -708,8 +720,9 @@ impl HostList {
             (from, slot)
         };
         if cbv_slot.is_none() {
-            let cap = alloc.max(64 << 10);
-            let buf = host.uav_buffer(cap)?;
+            let pooled = placed_pool();
+            let cap = if pooled { uav_pool::uav_bucket_size(alloc) } else { alloc.max(64 << 10) };
+            let buf = if pooled { uav_pool::take_uav(host, cap)? } else { host.uav_buffer(cap)? };
             name(&buf, || "placed constants on the card".into());
             let old = {
                 let mut deferred = self.deferred();
@@ -722,7 +735,17 @@ impl HostList {
                     }
                     _ => {
                         cbv_slot = Some((buf.clone(), 0, false));
-                        deferred.placed_cbv.replace((buf, cap, alloc)).map(|(b, _, _)| b)
+                        let old = deferred.placed_cbv.replace((buf, cap, alloc));
+                        // a pooled one goes back to the pool at the reset, with the rest of the
+                        // list's scratch buffers (in common by then: buffers decay to it once their
+                        // list has run)
+                        match old {
+                            Some((b, c, _)) if pooled => {
+                                deferred.retired_uavs.push((b, c));
+                                None
+                            }
+                            other => other.map(|(b, _, _)| b),
+                        }
                     }
                 }
             };

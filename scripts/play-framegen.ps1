@@ -120,7 +120,7 @@ if ($Check) {
     Write-Host "HAGS:    $hagsText"
     exit 0
 }
-if (Get-Process vivid, victory -ErrorAction SilentlyContinue) { Write-Host 'The game is already running. Close it first.'; exit 1 }
+if (Get-Process vivid, victory -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*\target\*" }) { Write-Host 'The game is already running. Close it first.'; exit 1 }
 
 # 2. Saves backup, verified file by file.
 if (-not $NoBackup) {
@@ -219,7 +219,7 @@ if ($Mode -in @('5', '6')) {
         param($r)
         $end = (Get-Date).AddMinutes(15)
         while ((Get-Date) -lt $end) {
-            $p = Get-Process vivid, victory -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$r*" }
+            $p = Get-Process vivid, victory -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*\target\*" } | Where-Object { $_.Path -like "$r*" }
             if ($p) { $p | ForEach-Object { $_.PriorityClass = 'High' }; break }
             Start-Sleep -Seconds 2
         }

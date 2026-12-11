@@ -295,6 +295,7 @@ pub(crate) fn buffer_not_resident() -> D3D12_HEAP_FLAGS {
     if wait_resident_buffers() { not_resident() } else { D3D12_HEAP_FLAG_NONE }
 }
 
+#[track_caller]
 pub(crate) fn buffer_resident(device: &ID3D12Device, object: &impl Interface) -> windows::core::Result<()> {
     if wait_resident_buffers() { resident(device, object) } else { Ok(()) }
 }
@@ -633,8 +634,47 @@ pub(crate) fn prioritise_target_heap(device: &ID3D12Device, heap: &ID3D12Heap) {
     }
 }
 
+/// Local diagnostics (`VICTORY_RESIDENT_TELL=1`): the waits of [`resident`] by the line of
+/// code that made the memory, logged every 2,000 waits: how many, their time and the longest.
+fn resident_tell() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_RESIDENT_TELL").is_some_and(|v| v == "1"))
+}
+
+/// With [`resident_tell`]: the UAV buffers made by [`Host::uav_buffer`], by the asker's line and size.
+static SIZES: Mutex<Option<std::collections::HashMap<(u32, u64), u64>>> = Mutex::new(None);
+
+fn tell_resident(at: &'static std::panic::Location<'static>, us: u64) {
+    static BY: Mutex<Option<std::collections::HashMap<(&'static str, u32, String), (u64, u64, u64)>>> = Mutex::new(None);
+    let thread = std::thread::current().name().unwrap_or("unnamed").to_string();
+    let mut guard = BY.lock().unwrap_or_else(|e| e.into_inner());
+    let by = guard.get_or_insert_with(Default::default);
+    let e = by.entry((at.file(), at.line(), thread)).or_insert((0, 0, 0));
+    e.0 += 1;
+    e.1 += us;
+    e.2 = e.2.max(us);
+    let n: u64 = by.values().map(|v| v.0).sum();
+    if n.is_multiple_of(2000) {
+        let mut all: Vec<_> = by.iter().collect();
+        all.sort_by_key(|(_, v)| std::cmp::Reverse(v.1));
+        let top: Vec<String> = all
+            .iter()
+            .take(12)
+            .map(|((f, l, th), (c, t, m))| format!("{}:{l} on {th}: {c} waits {:.1} ms (longest {:.1})", f.rsplit(['/', '\\']).next().unwrap_or(f), *t as f64 / 1000.0, *m as f64 / 1000.0))
+            .collect();
+        tracing::info!("new memory waited for, by where it is made (VICTORY_RESIDENT_TELL), {n} waits: {}", top.join("; "));
+        if let Some(sizes) = SIZES.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            let mut all: Vec<_> = sizes.iter().collect();
+            all.sort_by_key(|(_, n)| std::cmp::Reverse(**n));
+            let top: Vec<String> = all.iter().take(12).map(|((line, size), n)| format!("line {line} {} KiB x{n}", size >> 10)).collect();
+            tracing::info!("UAV buffers made, by the line that asked and size (VICTORY_RESIDENT_TELL): {}", top.join("; "));
+        }
+    }
+}
+
 /// New memory (made with [`not_resident`]) is resident when this returns.
 /// It is given its residency priority first ([`prioritise`]).
+#[track_caller]
 pub(crate) fn resident(device: &ID3D12Device, object: &impl Interface) -> windows::core::Result<()> {
     prioritise(device, object);
     if !wait_resident() || resident_at_create() {
@@ -645,6 +685,9 @@ pub(crate) fn resident(device: &ID3D12Device, object: &impl Interface) -> window
     // SAFETY: a live heap or resource of the device's.
     let made = unsafe { device.MakeResident(&[Some(object)]) };
     let us = started.elapsed().as_micros() as u64;
+    if resident_tell() {
+        tell_resident(std::panic::Location::caller(), us);
+    }
     RESIDENT[0].fetch_add(1, Ordering::Relaxed);
     RESIDENT[1].fetch_add(us, Ordering::Relaxed);
     RESIDENT[2].fetch_max(us, Ordering::Relaxed);
@@ -724,6 +767,7 @@ static LATER_STATS: [std::sync::atomic::AtomicU64; 6] = [const { std::sync::atom
 
 /// New memory (made with [`not_resident`]) is resident when this returns,
 /// and mapped too with `map`; with [`resident_later`], asked to be.
+#[track_caller]
 pub(crate) fn resident_soon(device: &ID3D12Device, object: &impl Interface, map: bool) -> windows::core::Result<()> {
     if !wait_resident() {
         return Ok(());
@@ -4690,6 +4734,16 @@ struct Deferred {
 }
 
 impl Deferred {
+    /// The placed constants' buffer of this recording, back to the scratch pool with the others
+    /// ([`place::placed_pool`]); made new (the pool off), it is let go.
+    fn retire_placed_cbv(&mut self) {
+        if let Some((buffer, cap, _)) = self.placed_cbv.take()
+            && place::placed_pool()
+        {
+            self.retired_uavs.push((buffer, cap));
+        }
+    }
+
     /// Holds `buffer` (`size` bytes of upload memory) until the list is
     /// reset.
     fn hold_upload(&mut self, buffer: ID3D12Resource, size: u64) {
@@ -4711,6 +4765,7 @@ impl Deferred {
     fn clear(&mut self) {
         give_chunks(std::mem::take(&mut self.plane_uploads));
         give_uploads(std::mem::take(&mut self.pooled));
+        self.retire_placed_cbv();
         // As on drop: the list's device-local scratch buffers go back to
         // the pool (`uav_pool`).
         let mut uavs = std::mem::take(&mut self.retired_uavs);
@@ -4748,6 +4803,7 @@ impl Drop for Deferred {
     fn drop(&mut self) {
         give_chunks(std::mem::take(&mut self.plane_uploads));
         give_uploads(std::mem::take(&mut self.pooled));
+        self.retire_placed_cbv();
         let mut uavs = std::mem::take(&mut self.retired_uavs);
         uavs.append(&mut self.between_uavs);
         uav_pool::retire_uavs(uavs);
@@ -15140,6 +15196,7 @@ impl Host {
     /// PC's own memory is short, and keeps some when plenty of it is free, that budget can
     /// run out first. With 15.7 GB of RAM, 368 buffers of 256 KiB were refused in 4 s at
     /// world load and the run ended there (#944).
+    #[track_caller]
     pub(crate) fn upload_buffer(&self, size: u64) -> Option<(ID3D12Resource, *mut u8)> {
         // (cut from a block, if it is small enough: `crate::pool::cpu_buffer`)
         if let Some(cut) = crate::pool::cpu_buffer(&self.device, crate::pool::CpuBuffer::Upload, size) {
@@ -15149,6 +15206,7 @@ impl Host {
     }
 
     /// [`Host::upload_buffer`] as an allocation of its own.
+    #[track_caller]
     pub(crate) fn upload_buffer_own(&self, size: u64) -> Option<(ID3D12Resource, *mut u8)> {
         self.try_upload_buffer_own(size)
             .inspect_err(|e| Self::report_upload_error(size, e))
@@ -15160,10 +15218,23 @@ impl Host {
         tracing::warn!(%error, size, "no upload buffer");
     }
 
+    #[track_caller]
     pub(crate) fn try_upload_buffer_own(&self, size: u64) -> windows::core::Result<(ID3D12Resource, *mut u8)> {
         MADE[0].fetch_add(1, Ordering::Relaxed);
         MADE[1].fetch_add(size, Ordering::Relaxed);
+        let asked = std::panic::Location::caller();
+        let began = std::time::Instant::now();
         let (made, freed) = make_or_free_and_retry(|| self.make_upload_buffer(size), free_all_spares);
+        let ms = began.elapsed().as_secs_f64() * 1000.0;
+        if resident_tell() && ms > 30.0 {
+            tracing::info!(
+                size,
+                ms,
+                at = %format!("{}:{}", asked.file().rsplit(['/', '\\']).next().unwrap_or(""), asked.line()),
+                thread = std::thread::current().name().unwrap_or("unnamed"),
+                "a slow upload buffer (VICTORY_RESIDENT_TELL)"
+            );
+        }
         if freed > 0 && made.is_ok() {
             let times = UPLOAD_RETRIED.fetch_add(1, Ordering::Relaxed) + 1;
             if times.is_power_of_two() {
@@ -18402,12 +18473,21 @@ impl Host {
 
     /// A device-local buffer shaders may write (unordered access) and indirect
     /// execution may read, starting in the common state.
+    #[track_caller]
     pub(crate) fn uav_buffer(&self, size: u64) -> Option<ID3D12Resource> {
         // (one made ahead, if title buffers already want card copies and one is in store)
         if size == crate::ahead::SIZE
             && let Some(made) = crate::ahead::card_if_ready()
         {
             return Some(made);
+        }
+        if resident_tell() {
+            let at = std::panic::Location::caller();
+            let began = std::time::Instant::now();
+            let made = self.uav_buffer_now(size);
+            SIZES.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Default::default).entry((at.line(), size)).and_modify(|n| *n += 1).or_insert(1);
+            tell_resident(at, began.elapsed().as_micros() as u64);
+            return made;
         }
         self.uav_buffer_now(size)
     }

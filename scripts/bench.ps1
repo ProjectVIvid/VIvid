@@ -883,7 +883,7 @@ try {
         $t = ((Get-Date) - $launched).TotalSeconds
         if ($proc.HasExited) { $exit = $proc.ExitCode; break }
         # The title runs in a process `victory run` starts: the largest one.
-        $title = Get-Process -Name vivid, victory -ErrorAction SilentlyContinue | Sort-Object PrivateMemorySize64 -Descending | Select-Object -First 1
+        $title = Get-Process -Name vivid, victory -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*\target\*" } | Sort-Object PrivateMemorySize64 -Descending | Select-Object -First 1
         $mem = if ($title) { $title.PrivateMemorySize64 } else { 0 }
         if ($mem -gt $peak) { $peak = $mem }
         if ($SampleEvery -gt 0 -and $t - $lastSample -ge $SampleEvery) { Add-Sample $title; $lastSample = $t }
@@ -920,7 +920,7 @@ try {
     # Stopping the title must not keep the variables from being put back.
     try {
         if ($proc -and -not $proc.HasExited) {
-            Get-Process -Name vivid, victory -ErrorAction SilentlyContinue |
+            Get-Process -Name vivid, victory -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*\target\*" } |
                 Where-Object { $_.Id -eq $proc.Id -or $_.StartTime -ge $launched } |
                 Stop-Process -Force -ErrorAction SilentlyContinue
             if (-not $proc.WaitForExit(30000)) { Write-Warning 'the title did not exit within 30 s of being stopped' }

@@ -31,7 +31,7 @@ if ($pairs.Count) { $argv += @('-More', ($pairs -join ',')) }
 $t0 = Get-Date
 $p = Start-Process powershell.exe -ArgumentList $argv -WorkingDirectory $repo -WindowStyle Hidden -PassThru
 # The clock starts when the game's window is up.
-while (-not (Get-Process vivid, victory -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 })) {
+while (-not (Get-Process vivid, victory -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*\target\*" } | Where-Object { $_.MainWindowHandle -ne 0 })) {
     if ($p.HasExited) { throw "the script ended before the game started (exit $($p.ExitCode))" }
     if (((Get-Date) - $t0).TotalMinutes -gt 30) { throw 'no game window after 30 min' }
     Start-Sleep 2
@@ -43,8 +43,8 @@ Write-Host ("game window after {0:N0} s" -f ($up - $t0).TotalSeconds)
 $keysScript = Join-Path $PSScriptRoot 'game-input.ps1'
 $scene = $null
 while (-not $scene) {
-    if (((Get-Date) - $up).TotalMinutes -gt 15) { Get-Process vivid, victory -ErrorAction SilentlyContinue | Stop-Process -Force; throw 'the scene never began' }
-    $title = (Get-Process vivid, victory -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1).MainWindowTitle
+    if (((Get-Date) - $up).TotalMinutes -gt 15) { Get-Process vivid, victory -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*\target\*" } | Stop-Process -Force; throw 'the scene never began' }
+    $title = (Get-Process vivid, victory -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*\target\*" } | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1).MainWindowTitle
     if ($title -match '(\d+) draws/frame' -and [int]$Matches[1] -ge 1000) { $scene = Get-Date; break }
     if ($title -match ' (\d+) draws/frame' -and [int]$Matches[1] -lt 20 -and ((Get-Date) - $up).TotalSeconds -gt 8) {
         & powershell -NoProfile -ExecutionPolicy Bypass -File $keysScript -Keys Enter -Gap 0.2 | Out-Null
@@ -54,13 +54,13 @@ while (-not $scene) {
 Write-Host ("the scene began {0:N0} s after the window; running {1} s" -f ($scene - $up).TotalSeconds, $Seconds)
 if ($AtScene -and $AtSceneSeconds -lt $Seconds) {
     Start-Sleep $AtSceneSeconds
-    $env:VICTORY_BENCH_PID = (Get-Process vivid, victory -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1).Id
+    $env:VICTORY_BENCH_PID = (Get-Process vivid, victory -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*\target\*" } | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1).Id
     try { Invoke-Expression $AtScene } catch { Write-Host "the -AtScene command failed: $_" }
     Start-Sleep ($Seconds - $AtSceneSeconds)
 } else {
     Start-Sleep $Seconds
 }
-Get-Process vivid, victory -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process vivid, victory -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*\target\*" } | Stop-Process -Force
 $p.WaitForExit(30000) | Out-Null
 $log = Get-ChildItem $logs -Filter 'victory-nvidia-*.log' | Where-Object { $before -notcontains $_.Name } | Sort-Object LastWriteTime | Select-Object -Last 1
 if (-not $log) { throw 'no new log' }
