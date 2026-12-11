@@ -12913,6 +12913,36 @@ impl<'a> Lower<'a> {
         })
     }
 
+    /// A class test (`v_cmp_class`) whose class mask is a constant that names
+    /// one of the usual sets, as one comparison of the magnitude's bits with
+    /// the infinity's instead of the class worked out in full: both
+    /// infinities (`0x204`, the title's G-buffer shaders' test), no number
+    /// (`0x003`), either (`0x207`), and the finite numbers (`0x1f8`). The
+    /// magnitude orders the classes: below the infinity's bits finite, equal
+    /// an infinity, above no number. `x` has the source's modifiers applied;
+    /// the class bits above 9 are not read, as on the hardware. Any other
+    /// mask, or one not known here: `None`, the test in full
+    /// (`VICTORY_CLASS_CONSTANT=0`: always, [`super::cost`]).
+    fn class_constant(&mut self, x: V, mask: V, f16: bool) -> Option<V> {
+        if !super::cost::on(super::cost::Rewrite::ClassConstant) {
+            return None;
+        }
+        let (_, bits) = self.s.m.int_k(mask)?;
+        let p = match bits & 0x3FF {
+            0x204 => pred::EQ,
+            0x003 => pred::IUGT,
+            0x207 => pred::IUGE,
+            0x1F8 => pred::IULT,
+            _ => return None,
+        };
+        let c = self.cur;
+        let (abs_mask, inf) = if f16 { (0x7FFF, 0x7C00) } else { (0x7FFF_FFFF, 0x7F80_0000) };
+        let m = self.s.m.i32(abs_mask);
+        let a = self.s.m.bin(c, Bin::And, x, m);
+        let inf = self.s.m.i32(inf);
+        Some(self.s.m.cmp(c, p, a, inf))
+    }
+
     fn compare(&mut self, inst: &Inst, rest: &str) -> Result<(), Why> {
         let (op, ty) = rest.rsplit_once('_').ok_or("a compare")?;
         let c = self.cur;
@@ -12944,6 +12974,9 @@ impl<'a> Lower<'a> {
                     x = self.s.m.bin(c, Bin::Xor, x, s);
                 }
                 let mask = self.src(inst, 1)?;
+                if let Some(r) = self.class_constant(x, mask, f16) {
+                    r
+                } else {
                 let k = |l: &mut Self, v: u32| l.s.m.i32(v);
                 let (exp_sh, sign_sh, exp_mask, mant_mask, quiet_bit) = if f16 {
                     (10, 15, 0x1F, 0x03FF, 0x0200)
@@ -12988,6 +13021,7 @@ impl<'a> Lower<'a> {
                 let bit = self.s.m.bin(c, Bin::LShr, mask, t);
                 let bit = self.s.m.bin(c, Bin::And, bit, one);
                 self.s.m.cmp(c, pred::NE, bit, zero)
+                }
             }
             "f32" | "f16" => {
                 let (a, b) = if ty == "f16" {

@@ -4048,3 +4048,57 @@ fn global_loads_keep_each_lanes_offset_after_exec_is_restored() {
     }
     assert!(ran > 0, "neither hardware nor WARP SM 6.6 device available");
 }
+
+/// `v_cmp_class_f32` with a literal class mask of one of the sets lowered as one
+/// comparison (`Lower::class_constant`): both infinities, no number, either, the
+/// finite numbers. Every class, the edges between them, and the source modifiers.
+#[test]
+fn v_cmp_class_f32_constant_masks_match_rdna2() {
+    let classify = |bits: u32| -> u32 {
+        let exp = (bits >> 23) & 0xFF;
+        let mant = bits & 0x007F_FFFF;
+        let sign = bits >> 31;
+        if exp == 0xFF && mant != 0 {
+            u32::from(mant & 0x0040_0000 != 0)
+        } else {
+            let pos = if exp == 0xFF {
+                9
+            } else if exp == 0 {
+                if mant == 0 { 6 } else { 7 }
+            } else {
+                8
+            };
+            if sign != 0 { 11 - pos } else { pos }
+        }
+    };
+    let values = [
+        0x7F80_0001, 0xFFBF_FFFF, 0x7FC0_0000, 0xFFC0_0001, 0x7FFF_FFFF, 0xFFFF_FFFF, // no number
+        0xFF80_0000, 0x7F80_0000, // the infinities
+        0x7F7F_FFFF, 0xFF7F_FFFF, 0xBF80_0000, 0x3F80_0000, // normal, the largest
+        0x8000_0001, 0x0000_0001, 0x807F_FFFF, // denormal
+        0x8000_0000, 0x0000_0000, // zeros
+    ];
+    for mask in [0x204u32, 0x003, 0x207, 0x1F8, 0xC00 | 0x204] {
+        for (label, abs, neg, xform) in [
+            ("plain", false, false, (|b: u32| b) as fn(u32) -> u32),
+            ("neg", false, true, |b| b ^ 0x8000_0000),
+            ("abs+neg", true, true, |b| (b & 0x7FFF_FFFF) ^ 0x8000_0000),
+        ] {
+            // v_cmp_class_f32 s6, v1, literal; v_cndmask_b32 v0, 0, 1, s6.
+            let [mut w0, mut w1] = vop3(0x088, 6, vgpr(1), 255, 0);
+            if abs {
+                w0 |= 1 << 8;
+            }
+            if neg {
+                w1 |= 1 << 29;
+            }
+            let sel = vop3(0x101, 0, 0x80, 0x81, sgpr(6));
+            let cs = build_valu_cs(&[w0, w1, mask, sel[0], sel[1]]);
+            let inputs: Vec<[u32; 4]> = values.iter().map(|&b| [b, 0, 0, 0]).collect();
+            run_cases(&cs, &inputs, |backend, i, inp, got| {
+                let want = mask >> classify(xform(values[i])) & 1;
+                assert_eq!(got, want, "{backend}: v_cmp_class_f32[{label}]({:#010x}, {mask:#05x}) = {got}, want {want}", inp[0]);
+            });
+        }
+    }
+}
