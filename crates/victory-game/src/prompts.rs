@@ -322,8 +322,9 @@ fn labels_for(
                 .filter(|(bound_to, _)| *bound_to == control)
                 .flat_map(|(_, keys)| keys)
                 .find_map(|&key| key_label(key))
-                // The right stick is the mouse: a mouse to move, not the console's stick.
-                .or_else(|| right_stick(control).then_some(MOUSE_MOVE)),
+                // The right stick is the mouse while Alt is held (without it the mouse turns the
+                // camera): Alt and a mouse to move, not the console's stick.
+                .or_else(|| right_stick(control).then_some(ALT_MOUSE)),
             None => key_label(fallback_key(control)),
         })
         .collect::<Option<_>>()?;
@@ -332,8 +333,8 @@ fn labels_for(
     Some(labels)
 }
 
-/// The mouse to move ([`mouse_glyph`]), for the right stick's directions.
-const MOUSE_MOVE: &str = "\u{E008}";
+/// Alt held and the mouse moved (U+E008, [`mouse_glyph`]): the right stick (`gameinput`'s Alt stick).
+const ALT_MOUSE: &str = "Alt\u{E008}";
 
 /// The key cap: a rounded square, clockwise.
 fn cap() -> Contour {
@@ -1123,10 +1124,10 @@ mod tests {
         assert_eq!(labels_for(Some(&bound), &[PadControl::RightTrigger]), Some(vec!["\u{E001}"]));
         assert_eq!(labels_for(Some(&bound), &[PadControl::X, PadControl::Y]), Some(vec!["Space", "5"]));
         // Not bound (the right stick is the mouse): a mouse to move, once for all directions.
-        assert_eq!(labels_for(Some(&bound), &[PadControl::RightStickUp]), Some(vec![super::MOUSE_MOVE]));
+        assert_eq!(labels_for(Some(&bound), &[PadControl::RightStickUp]), Some(vec![super::ALT_MOUSE]));
         assert_eq!(
             labels_for(Some(&bound), &[PadControl::RightStickUp, PadControl::RightStickLeft, PadControl::RightStickDown, PadControl::RightStickRight]),
-            Some(vec![super::MOUSE_MOVE])
+            Some(vec![super::ALT_MOUSE])
         );
         // Without bindings, the stand-in pad's keys.
         assert_eq!(labels_for(None, &[PadControl::A]), Some(vec!["\u{21B5}"]));

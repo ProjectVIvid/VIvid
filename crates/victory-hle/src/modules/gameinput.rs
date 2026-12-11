@@ -2073,6 +2073,36 @@ static SWALLOW_MMB: AtomicBool = AtomicBool::new(false);
 static GAME_HWND: AtomicUsize = AtomicUsize::new(0);
 static RAW_DX: AtomicI32 = AtomicI32::new(0);
 static RAW_DY: AtomicI32 = AtomicI32::new(0);
+
+/// Mouse motion while Alt is held, for the stand-in pad's right stick instead of the camera
+/// ([`alt_stick`]): with the native mouse the camera reads the mouse itself, and the title's
+/// right-stick actions (stealing a car, say) read the pad's right stick, which no mouse moved.
+static STICK_DX: AtomicI32 = AtomicI32::new(0);
+static STICK_DY: AtomicI32 = AtomicI32::new(0);
+
+/// Whether Alt (either) is held: the mouse is then the right stick ([`STICK_DX`]).
+/// `VICTORY_ALT_STICK=0`: never.
+#[cfg(windows)]
+fn alt_held() -> bool {
+    static ON: LazyLock<bool> = LazyLock::new(|| std::env::var_os("VICTORY_ALT_STICK").is_none_or(|v| v != "0"));
+    // SAFETY: plain key state query (VK_MENU).
+    *ON && unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x12) } < 0
+}
+
+/// The right stick from the mouse motion of [`STICK_DX`] since the last poll: as [`MouseLook`]
+/// shapes it, eased across polls so a poll without motion does not drop the stick.
+fn alt_stick(eased: &mut (f32, f32), dx: i32, dy: i32, config: &LookConfig) -> (f32, f32) {
+    let ease = |held: f32, wanted: f32| held * 0.6 + wanted * 0.4;
+    let up = if config.invert_y { 1.0 } else { -1.0 };
+    eased.0 = ease(eased.0, dx as f32 * config.sens);
+    eased.1 = ease(eased.1, dy as f32 * config.sens * up);
+    let shape = |v: f32| {
+        if v.abs() < 0.01 { 0.0 } else { v.signum() * (config.floor + (1.0 - config.floor) * v.abs().min(1.0)) }
+    };
+    (shape(eased.0), shape(eased.1))
+}
+
+static ALT_EASED: Mutex<(f32, f32)> = Mutex::new((0.0, 0.0));
 static MAP_DRAG_DX: AtomicI32 = AtomicI32::new(0);
 static MAP_DRAG_DY: AtomicI32 = AtomicI32::new(0);
 static MAP_DRAG_STEP: Mutex<Option<MapDragStep>> = Mutex::new(None);
@@ -3515,9 +3545,11 @@ pub fn on_raw_input(hwnd: windows_sys::Win32::Foundation::HWND, lparam: isize) {
     }
     // SAFETY: `dwType == RIM_TYPEMOUSE`.
     let mouse = unsafe { &raw.data.mouse };
+    // Alt held: the motion is the right stick's, not the camera's.
+    let (to_x, to_y) = if alt_held() { (&STICK_DX, &STICK_DY) } else { (&RAW_DX, &RAW_DY) };
     if (mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == 0 {
-        RAW_DX.fetch_add(mouse.lLastX, Ordering::Relaxed);
-        RAW_DY.fetch_add(mouse.lLastY, Ordering::Relaxed);
+        to_x.fetch_add(mouse.lLastX, Ordering::Relaxed);
+        to_y.fetch_add(mouse.lLastY, Ordering::Relaxed);
     } else if !hwnd.is_null() {
         let mut rect = RECT::default();
         let mut cur = POINT::default();
@@ -3529,8 +3561,8 @@ pub fn on_raw_input(hwnd: windows_sys::Win32::Foundation::HWND, lparam: isize) {
                     y: (rect.bottom - rect.top) / 2,
                 };
                 if ClientToScreen(hwnd, &mut center) != 0 {
-                    RAW_DX.fetch_add(cur.x - center.x, Ordering::Relaxed);
-                    RAW_DY.fetch_add(cur.y - center.y, Ordering::Relaxed);
+                    to_x.fetch_add(cur.x - center.x, Ordering::Relaxed);
+                    to_y.fetch_add(cur.y - center.y, Ordering::Relaxed);
                     SetCursorPos(center.x, center.y);
                 }
             }
@@ -3936,13 +3968,24 @@ mod host {
                             super::RadialWheelOut::default()
                         }
                     };
+                    // Alt held: the mouse moves the right stick (the camera gets none of it).
+                    let (dx, dy) = (super::STICK_DX.swap(0, Ordering::AcqRel), super::STICK_DY.swap(0, Ordering::AcqRel));
+                    let (right_x, right_y) = {
+                        let mut eased = super::lock(&super::ALT_EASED);
+                        if super::alt_held() && !wheel_active {
+                            super::alt_stick(&mut eased, dx, dy, &super::LOOK)
+                        } else {
+                            *eased = (0.0, 0.0);
+                            (wheel.right_x, wheel.right_y)
+                        }
+                    };
                     PadOverlay {
                         pad: PadState {
                             buttons,
                             left_trigger,
                             right_trigger,
-                            right_x: wheel.right_x,
-                            right_y: wheel.right_y,
+                            right_x,
+                            right_y,
                             ..Default::default()
                         },
                         lt_override: wheel.lt_override,
@@ -4658,6 +4701,22 @@ mod tests {
             assert_eq!(current(hub, MOUSE_KIND, MOUSE), Err(DEVICE_DISCONNECTED));
             assert_eq!(*log.lock().unwrap(), [(MOUSE, STATUS_CONNECTED, 0), (MOUSE, 0, STATUS_CONNECTED)]);
         }
+    }
+
+    /// Alt + mouse: the right stick moves with the mouse (up is up), holds while the mouse
+    /// keeps moving between polls, and goes back to the middle once it stops.
+    #[test]
+    fn alt_mouse_moves_the_right_stick() {
+        let config = LookConfig { on: true, sens: 0.06, floor: 0.25, invert_y: false };
+        let mut eased = (0.0, 0.0);
+        let (x, y) = alt_stick(&mut eased, 20, -20, &config);
+        assert!(x > 0.25 && y > 0.25, "right and up: {x} {y}");
+        let (x, _) = alt_stick(&mut eased, 0, 0, &config);
+        assert!(x > 0.0, "one poll without motion keeps it: {x}");
+        for _ in 0..20 {
+            alt_stick(&mut eased, 0, 0, &config);
+        }
+        assert_eq!(alt_stick(&mut eased, 0, 0, &config), (0.0, 0.0));
     }
 
     #[test]
