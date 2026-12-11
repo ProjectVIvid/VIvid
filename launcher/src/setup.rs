@@ -31,6 +31,20 @@ pub struct Gpu {
     pub vram_gb: f32,
 }
 
+/// How long warming the shaders and pipelines takes on this PC, in minutes, as a range rounded to 5.
+/// Measured on a Ryzen 7 7700 (8 cores, 16 threads): about 23 minutes from nothing (shaders 10.5, pipelines
+/// 12.5). Both are spread over every thread, so other CPUs scale by their cores, a second thread on a
+/// core counted as a quarter of one; the upper end leaves room for slower cores.
+pub fn warm_minutes(sys: &System) -> (u32, u32) {
+    let cores = sys.cores.max(1) as f32;
+    let threads = sys.threads.max(sys.cores).max(1) as f32;
+    let power = cores + 0.25 * (threads - cores);
+    let est = 23.0 * 10.0 / power;
+    let five = |m: f32| ((m / 5.0).round() * 5.0).max(5.0) as u32;
+    let (lo, hi) = (five(est), five(est * 1.35));
+    (lo, hi.max(lo + 5))
+}
+
 /// What the PC has. Fields are 0 or empty where Windows did not say.
 #[derive(Clone, Debug, Default)]
 pub struct System {
@@ -354,6 +368,15 @@ pub fn fetch_all(root: PathBuf, deps: Vec<Dep>, out: SharedFetch, ctx: eframe::e
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn warm_time_scales_with_the_cpu() {
+        let pc = |cores, threads| super::System { cores, threads, ..Default::default() };
+        assert_eq!(super::warm_minutes(&pc(8, 16)), (25, 30)); // the measured Ryzen 7 7700
+        assert_eq!(super::warm_minutes(&pc(6, 12)), (30, 40));
+        assert_eq!(super::warm_minutes(&pc(16, 32)), (10, 15));
+        assert_eq!(super::warm_minutes(&pc(4, 4)), (60, 80));
+    }
+
     use super::*;
 
     fn pc(gpu: &str, vram: f32, ram: f32) -> System {

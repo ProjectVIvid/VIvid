@@ -1018,7 +1018,14 @@ impl App {
         let (line, c) = if warmed {
             ("Warmed for this build. You can warm them again in SETTINGS > LAUNCHER.".to_string(), green)
         } else {
-            ("Not warmed for this build yet. Warming takes about 20-30 minutes (more on slower CPUs); without it the first runs stutter while they are made.".to_string(), ORANGE)
+            let time = match &sys {
+                Some(s) => {
+                    let (lo, hi) = setup::warm_minutes(s);
+                    format!("about {lo}-{hi} minutes on this PC ({} cores, {} threads)", s.cores, s.threads)
+                }
+                None => "a while (the PC check tells how long)".to_string(),
+            };
+            (format!("Not warmed for this build yet. Warming takes {time}; without it the first runs stutter while their pipelines are made."), ORANGE)
         };
         let g = p.layout(line, FontId::proportional(11.0), c, x1 - tx - 60.0);
         let gh = g.size().y;
