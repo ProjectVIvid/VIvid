@@ -66,6 +66,8 @@ pub struct Config {
     /// The build ([`build_id`]) the setup was last finished for: a new one (an install or an update) opens
     /// the setup again when its shaders and pipelines need warming ([`warm_check`])
     pub build_seen: String,
+    /// SAVES: back up the game's saves while playing and when it closes
+    pub auto_backup: bool,
 }
 
 /// What the port says of its shaders and pipelines (`vivid warm-check`): `None` while it is asked,
@@ -114,7 +116,7 @@ pub fn build_id() -> String {
 
 impl Config {
     pub fn load() -> Config {
-        let mut c = Config { game_dir: DEFAULT_GAME.into(), launch_args: String::new(), env: String::new(), name: "Player".into(), auto_update: portable().is_none(), show_console: false, setup_done: false, game: Default::default(), build_seen: String::new() };
+        let mut c = Config { game_dir: DEFAULT_GAME.into(), launch_args: String::new(), env: String::new(), name: "Player".into(), auto_update: portable().is_none(), show_console: false, setup_done: false, game: Default::default(), build_seen: String::new(), auto_backup: true };
         if let Ok(t) = std::fs::read_to_string(home("launcher.cfg")) {
             for line in t.lines() {
                 if let Some((k, v)) = line.split_once('=') {
@@ -132,6 +134,7 @@ impl Config {
                         "ray_tracing" => c.game.ray_tracing = v.trim().into(),
                         "console" => c.game.console = v.trim().into(),
                         "build_seen" => c.build_seen = v.trim().into(),
+                        "auto_backup" => c.auto_backup = v.trim() != "0",
                         _ => {}
                     }
                 }
@@ -145,8 +148,8 @@ impl Config {
 
     pub fn save(&self) {
         let t = format!(
-            "game_dir = {}\nlaunch_args = {}\nenv = {}\nname = {}\nauto_update = {}\nshow_console = {}\nsetup_done = {}\nfps_limit = {}\nframe_gen = {}\nupscaling = {}\nray_tracing = {}\nconsole = {}\nbuild_seen = {}\n",
-            self.game_dir, self.launch_args, self.env, self.name, u8::from(self.auto_update), u8::from(self.show_console), u8::from(self.setup_done), self.game.fps, self.game.frame_gen, self.game.upscaling, self.game.ray_tracing, self.game.console, self.build_seen
+            "game_dir = {}\nlaunch_args = {}\nenv = {}\nname = {}\nauto_update = {}\nshow_console = {}\nsetup_done = {}\nfps_limit = {}\nframe_gen = {}\nupscaling = {}\nray_tracing = {}\nconsole = {}\nbuild_seen = {}\nauto_backup = {}\n",
+            self.game_dir, self.launch_args, self.env, self.name, u8::from(self.auto_update), u8::from(self.show_console), u8::from(self.setup_done), self.game.fps, self.game.frame_gen, self.game.upscaling, self.game.ray_tracing, self.game.console, self.build_seen, u8::from(self.auto_backup)
         );
         let _ = std::fs::write(home("launcher.cfg"), t);
     }
@@ -679,7 +682,7 @@ pub fn chips(ui: &mut egui::Ui, id: &str, right: f32, cy: f32, labels: &[&str], 
 
 impl App {
     /// One row: title and description on the left; the caller draws the control on the right.
-    fn row(&self, ui: &egui::Ui, x0: f32, x1: f32, y: f32, title: &str, desc: &str) {
+    pub(crate) fn row(&self, ui: &egui::Ui, x0: f32, x1: f32, y: f32, title: &str, desc: &str) {
         let p = ui.painter();
         p.text(egui::pos2(x0, y + 14.0), egui::Align2::LEFT_CENTER, title, FontId::proportional(12.5), Color32::WHITE);
         p.text(egui::pos2(x0, y + 30.0), egui::Align2::LEFT_CENTER, desc, FontId::proportional(10.0), Color32::from_rgb(150, 150, 158));

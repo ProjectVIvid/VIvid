@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 mod card;
 mod game_settings;
+mod saves;
 mod settings;
 mod setup;
 mod update;
@@ -267,6 +268,7 @@ fn logo_image(bytes: &[u8]) -> Option<egui::ColorImage> {
 #[derive(PartialEq)]
 enum Tab {
     Play,
+    Saves,
     Settings,
 }
 
@@ -309,6 +311,10 @@ struct App {
     /// the game's small logo for the library, only once its folder is picked
     game_icon: Option<TextureHandle>,    /// SETTINGS: 0 GAME, 1 LAUNCHER
     settings_page: usize,
+    /// SAVES: the backups, kept current by a background round
+    saves: saves::Shared,
+    /// SAVES: the backup RESTORE was pressed on, waiting for CONFIRM
+    confirm_restore: Option<PathBuf>,
 }
 
 impl App {
@@ -362,7 +368,14 @@ impl App {
             settings::warm_check(&cfg.env, warm_check.clone(), cc.egui_ctx.clone());
         }
         let setup = settings::portable().is_some() && (!cfg.setup_done || !setup::is_game_folder(Path::new(&cfg.game_dir)));
-        let tab = if std::env::var_os("LAUNCHER_TAB").is_some() { Tab::Settings } else { Tab::Play };
+        let tab = match std::env::var("LAUNCHER_TAB").as_deref() {
+            Ok("saves") => Tab::Saves,
+            Ok(_) => Tab::Settings,
+            Err(_) => Tab::Play,
+        };
+        saves::AUTO.store(cfg.auto_backup, std::sync::atomic::Ordering::Relaxed);
+        let saves: saves::Shared = Default::default();
+        saves::start(cfg.env.clone(), saves.clone(), cc.egui_ctx.clone());
         let mut app = App {
             mark,
             background: None,
@@ -388,6 +401,8 @@ impl App {
             collapsed: std::env::var_os("LAUNCHER_COLLAPSED").is_some(),
             game_icon: None,
             settings_page: 0,
+            saves,
+            confirm_restore: None,
         };
         app.load_art(&cc.egui_ctx);
         app
@@ -1357,7 +1372,7 @@ impl eframe::App for App {
 
         // ---- top bar: the tabs and the window buttons at the right ----
         if !self.setup {
-            let tabs = [(Tab::Play, "PLAY", w - 237.0), (Tab::Settings, "SETTINGS", w - 128.0)];
+            let tabs = [(Tab::Play, "PLAY", w - 330.0), (Tab::Saves, "SAVES", w - 237.0), (Tab::Settings, "SETTINGS", w - 128.0)];
             let target = tabs.iter().find(|t| t.0 == self.tab).map_or(0.0, |t| t.2);
             let ux = ui.ctx().animate_value_with_time(egui::Id::new("tab-underline"), target, 0.18);
             let uw = ui.painter().layout_no_wrap(tracked(tabs.iter().find(|t| t.0 == self.tab).map_or("", |t| t.1)), bold(12.5), Color32::WHITE).size().x;
@@ -1386,6 +1401,7 @@ impl eframe::App for App {
         } else {
             match self.tab {
                 Tab::Play => self.play_page(ui, side, h),
+                Tab::Saves => self.saves_page(ui, full, side),
                 Tab::Settings => self.settings_content(ui, full, side),
             }
         }
