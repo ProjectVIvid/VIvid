@@ -63,11 +63,26 @@ pub struct Config {
     pub setup_done: bool,
     /// SETTINGS > GAME: FPS limit, frame generation, upscaling, ray tracing, console mode
     pub game: crate::game_settings::GameSettings,
+    /// The build ([`build_id`]) the setup was last finished for: a new one (an install or an update) opens
+    /// the setup again, with the warm-up offered
+    pub build_seen: String,
+    /// The build whose shaders and pipelines were last warmed to the end
+    pub warmed: String,
+}
+
+/// What identifies this install's game build: the release, and the port's size and time (a rebuilt
+/// or updated port translates shaders differently and wants a new warm-up).
+pub fn build_id() -> String {
+    let Some(root) = portable() else { return crate::update::RELEASE.to_string() };
+    let m = std::fs::metadata(root.join(r"target\release\vivid.exe")).ok();
+    let len = m.as_ref().map_or(0, std::fs::Metadata::len);
+    let secs = m.and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+    format!("{}-{len}-{secs}", crate::update::RELEASE)
 }
 
 impl Config {
     pub fn load() -> Config {
-        let mut c = Config { game_dir: DEFAULT_GAME.into(), launch_args: String::new(), env: String::new(), name: "Player".into(), auto_update: portable().is_none(), show_console: false, setup_done: false, game: Default::default() };
+        let mut c = Config { game_dir: DEFAULT_GAME.into(), launch_args: String::new(), env: String::new(), name: "Player".into(), auto_update: portable().is_none(), show_console: false, setup_done: false, game: Default::default(), build_seen: String::new(), warmed: String::new() };
         if let Ok(t) = std::fs::read_to_string(home("launcher.cfg")) {
             for line in t.lines() {
                 if let Some((k, v)) = line.split_once('=') {
@@ -84,6 +99,8 @@ impl Config {
                         "upscaling" => c.game.upscaling = v.trim().into(),
                         "ray_tracing" => c.game.ray_tracing = v.trim().into(),
                         "console" => c.game.console = v.trim().into(),
+                        "build_seen" => c.build_seen = v.trim().into(),
+                        "warmed" => c.warmed = v.trim().into(),
                         _ => {}
                     }
                 }
@@ -97,8 +114,8 @@ impl Config {
 
     pub fn save(&self) {
         let t = format!(
-            "game_dir = {}\nlaunch_args = {}\nenv = {}\nname = {}\nauto_update = {}\nshow_console = {}\nsetup_done = {}\nfps_limit = {}\nframe_gen = {}\nupscaling = {}\nray_tracing = {}\nconsole = {}\n",
-            self.game_dir, self.launch_args, self.env, self.name, u8::from(self.auto_update), u8::from(self.show_console), u8::from(self.setup_done), self.game.fps, self.game.frame_gen, self.game.upscaling, self.game.ray_tracing, self.game.console
+            "game_dir = {}\nlaunch_args = {}\nenv = {}\nname = {}\nauto_update = {}\nshow_console = {}\nsetup_done = {}\nfps_limit = {}\nframe_gen = {}\nupscaling = {}\nray_tracing = {}\nconsole = {}\nbuild_seen = {}\nwarmed = {}\n",
+            self.game_dir, self.launch_args, self.env, self.name, u8::from(self.auto_update), u8::from(self.show_console), u8::from(self.setup_done), self.game.fps, self.game.frame_gen, self.game.upscaling, self.game.ray_tracing, self.game.console, self.build_seen, self.warmed
         );
         let _ = std::fs::write(home("launcher.cfg"), t);
     }
@@ -109,6 +126,85 @@ impl Config {
 pub static LAST_EXIT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 pub static RUN_ENDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The run is a warm-up (-WarmAll), and how far it is, in percent (above 100: not known yet).
+/// A warm-up ended well since the last look (the app takes the new `warmed` into its own config).
+pub static WARM_DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub static WARMING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub static WARM_PCT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
+
+/// How far a warm-up is, from the last progress line in the tail of its log: the shaders translated
+/// (file N of M, by bytes), every pipeline made (N of M), then the pipeline library (N of M in the
+/// library), weighted roughly as long as each takes. `None` before the first such line.
+pub fn warm_progress(tail: &str) -> Option<u32> {
+    // (phase start %, phase share %)
+    for line in tail.lines().rev() {
+        let line = line.trim_end();
+        let pct = |n: f64, m: f64| if m > 0.0 { (n / m).clamp(0.0, 1.0) } else { 0.0 };
+        let nums = |s: &str| -> Vec<f64> { s.split(|c: char| !c.is_ascii_digit()).filter(|w| !w.is_empty()).filter_map(|w| w.parse().ok()).collect() };
+        if let Some(at) = line.find(" in the library, ") {
+            let n = nums(&line[..at]);
+            if n.len() >= 2 {
+                return Some((85.0 + 15.0 * pct(n[n.len() - 2], n[n.len() - 1])) as u32);
+            }
+        }
+        if let Some(at) = line.find("% of bytes)") {
+            // "... file 27 of 34 (79 %, 84 % of bytes), 66 s"
+            let n = nums(&line[..at]);
+            if let Some(b) = n.last() {
+                return Some((35.0 * (b / 100.0).clamp(0.0, 1.0)) as u32);
+            }
+        }
+        // "1500 of 72061, 210 s" (every known pipeline made)
+        if let Some(body) = line.rsplit(": ").next().or(Some(line)) {
+            let w: Vec<&str> = body.split_whitespace().collect();
+            if w.len() == 5 && w[1] == "of" && w[2].ends_with(',') && w[4] == "s" {
+                if let (Ok(a), Ok(b)) = (w[0].parse::<f64>(), w[2].trim_end_matches(',').parse::<f64>()) {
+                    return Some((35.0 + 50.0 * pct(a, b)) as u32);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// While a warm-up runs: reads the end of its log each second into [`WARM_PCT`].
+fn watch_warm(since: std::time::SystemTime) {
+    std::thread::spawn(move || {
+        let logs = if portable().is_some() { crate::card::victory_home().join("logs") } else { PathBuf::from(r"E:\XCL\logs") };
+        while RUNNING.load(Ordering::Relaxed) && WARMING.load(Ordering::Relaxed) {
+            let newest = std::fs::read_dir(&logs).ok().and_then(|d| {
+                d.flatten()
+                    .filter(|e| e.file_name().to_string_lossy().ends_with(".log"))
+                    .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+                    .filter(|(t, _)| *t >= since)
+                    .max_by_key(|(t, _)| *t)
+            });
+            if let Some(mut f) = newest.and_then(|(_, path)| std::fs::File::open(path).ok()) {
+                let len = f.metadata().map_or(0, |m| m.len());
+                let _ = f.seek(SeekFrom::Start(len.saturating_sub(64 * 1024)));
+                let mut buf = Vec::new();
+                let _ = f.read_to_end(&mut buf);
+                if let Some(p) = warm_progress(&String::from_utf8_lossy(&buf)) {
+                    // never backwards (a phase's first line can read lower than the last one of the phase before)
+                    let old = WARM_PCT.load(Ordering::Relaxed);
+                    let p = if old <= 100 { p.max(old) } else { p };
+                    WARM_PCT.store(p.min(100), Ordering::Relaxed);
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+    });
+}
+
+/// Like [`track`], for a warm-up: the button shows its progress, and a warm-up that ended well marks
+/// this build warmed.
+pub fn track_warm(child: std::process::Child) {
+    WARM_PCT.store(u32::MAX, Ordering::Relaxed);
+    WARMING.store(true, Ordering::Relaxed);
+    let since = std::time::SystemTime::now() - std::time::Duration::from_secs(5);
+    track(child);
+    watch_warm(since);
+}
 
 pub fn track(mut child: std::process::Child) {
     RUN_ENDED.store(false, Ordering::Relaxed);
@@ -117,6 +213,12 @@ pub fn track(mut child: std::process::Child) {
         let t0 = std::time::Instant::now();
         let code = child.wait().ok().and_then(|s| s.code()).unwrap_or(-1);
         LAST_EXIT.store(i64::from(code), Ordering::Relaxed);
+        if WARMING.swap(false, Ordering::Relaxed) && code == 0 {
+            let mut c = Config::load();
+            c.warmed = build_id();
+            c.save();
+            WARM_DONE.store(true, Ordering::Relaxed);
+        }
         RUNNING.store(false, Ordering::Relaxed);
         RUN_ENDED.store(true, Ordering::Relaxed);
         let total = PLAYTIME.fetch_add(t0.elapsed().as_secs(), Ordering::Relaxed) + t0.elapsed().as_secs();
@@ -780,5 +882,20 @@ impl App {
         if running {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// The warm-up's progress from its log's last progress line, phase by phase, never above 100.
+    #[test]
+    fn warm_progress_follows_the_phases() {
+        assert_eq!(super::warm_progress("# preload: starting\n"), None);
+        let t = "# preload: 25000 shaders in the cache, file 812 of 2410 (33 %, 40 % of bytes), 173 s\n";
+        assert_eq!(super::warm_progress(t), Some(14));
+        let t = format!("{t}# preload: 36000 of 72061, 900 s\n");
+        assert_eq!(super::warm_progress(&t), Some(59));
+        let t = format!("{t}# preload: pipeline 12 abc: refused\n# preload: 8072 of 8072 in the library, 400 s\n");
+        assert_eq!(super::warm_progress(&t), Some(100));
     }
 }

@@ -298,6 +298,10 @@ struct App {
     fetch: setup::SharedFetch,
     /// the first-run setup is shown
     setup: bool,
+    /// the setup was opened because this is a new build (an install or an update)
+    fresh_build: bool,
+    /// SETUP step 4: warm the shaders and pipelines when the setup is finished
+    warm_on_finish: bool,
     /// the sidebar folded to a strip of icons
     collapsed: bool,
     /// the game's small logo for the library, only once its folder is picked
@@ -347,7 +351,10 @@ impl App {
             update::check(root.to_path_buf(), port_update.clone(), cc.egui_ctx.clone());
             update::start_menu(PathBuf::from(&cfg.game_dir));
         }
-        let setup = settings::portable().is_some() && (!cfg.setup_done || !setup::is_game_folder(Path::new(&cfg.game_dir)));
+        let build = settings::build_id();
+        let fresh_build = settings::portable().is_some() && cfg.setup_done && cfg.build_seen != build;
+        let warm_on_finish = cfg.warmed != build;
+        let setup = settings::portable().is_some() && (!cfg.setup_done || fresh_build || !setup::is_game_folder(Path::new(&cfg.game_dir)));
         let tab = if std::env::var_os("LAUNCHER_TAB").is_some() { Tab::Settings } else { Tab::Play };
         let mut app = App {
             mark,
@@ -368,6 +375,8 @@ impl App {
             sys: setup::detect_in_background(cc.egui_ctx.clone()),
             fetch: Default::default(),
             setup,
+            fresh_build,
+            warm_on_finish,
             collapsed: std::env::var_os("LAUNCHER_COLLAPSED").is_some(),
             game_icon: None,
             settings_page: 0,
@@ -479,10 +488,15 @@ impl App {
             cmd.arg(a);
         }
         let args = words.join(" ");
+        let warming = words.iter().any(|a| a.eq_ignore_ascii_case("-WarmAll"));
         // hidden unless SETTINGS > Show debug console is on; the script has no prompts, and its log file is written either way
         let flags = if self.cfg.show_console { CREATE_NEW_CONSOLE } else { CREATE_NO_WINDOW };
         cmd.current_dir(script_root()).creation_flags(flags);
         self.status = match cmd.spawn() {
+            Ok(c) if warming => {
+                settings::track_warm(c);
+                "Warming the shaders and pipelines: the button shows how far. You can leave it running.".to_string()
+            }
             Ok(c) => {
                 track(c);
                 { let _ = &args; "Starting the game: its window opens in about a minute.".to_string() }
@@ -892,8 +906,13 @@ impl App {
         let green = Color32::from_rgb(120, 220, 150);
         let red = Color32::from_rgb(255, 110, 110);
         let p = ui.painter().clone();
-        p.text(egui::pos2(x0, 96.0), egui::Align2::LEFT_CENTER, "Set up VIvid", bold(21.0), Color32::WHITE);
-        p.text(egui::pos2(x0, 120.0), egui::Align2::LEFT_CENTER, "Once on this PC. Nothing here changes your game files.", FontId::proportional(11.5), dim);
+        let (head, sub) = if self.fresh_build {
+            ("VIvid was installed or updated", "Check the steps, and warm the new build's shaders before you play. Nothing here changes your game files.")
+        } else {
+            ("Set up VIvid", "Once on this PC. Nothing here changes your game files.")
+        };
+        p.text(egui::pos2(x0, 96.0), egui::Align2::LEFT_CENTER, head, bold(21.0), Color32::WHITE);
+        p.text(egui::pos2(x0, 120.0), egui::Align2::LEFT_CENTER, sub, FontId::proportional(11.5), dim);
         let step = |y: f32, n: &str, title: &str| {
             p.circle_filled(egui::pos2(x0 + 11.0, y), 11.0, Color32::from_rgb(255, 92, 170));
             p.text(egui::pos2(x0 + 11.0, y), egui::Align2::CENTER_CENTER, n, bold(11.5), Color32::WHITE);
@@ -992,16 +1011,42 @@ impl App {
             ctx.request_repaint_after(std::time::Duration::from_millis(300));
         }
 
+        // 4: the shaders and pipelines, made ahead so the first runs do not stop to make them
+        let y = ty + 16.0;
+        step(y, "4", "Shaders and pipelines");
+        let warmed = self.cfg.warmed == settings::build_id();
+        let (line, c) = if warmed {
+            ("Warmed for this build. You can warm them again in SETTINGS > LAUNCHER.".to_string(), green)
+        } else {
+            ("Not warmed for this build yet. Warming takes about 20-30 minutes (more on slower CPUs); without it the first runs stutter while they are made.".to_string(), ORANGE)
+        };
+        let g = p.layout(line, FontId::proportional(11.0), c, x1 - tx - 60.0);
+        let gh = g.size().y;
+        p.galley(egui::pos2(tx, y + 15.0), g, c);
+        p.text(egui::pos2(tx, y + 24.0 + gh), egui::Align2::LEFT_CENTER, "Warm them when I finish the setup", FontId::proportional(11.5), ink);
+        if settings::tick(ui, x1, y + 24.0 + gh, self.warm_on_finish, true) {
+            self.warm_on_finish = !self.warm_on_finish;
+        }
+        let ty = y + 40.0 + gh;
+
         // the buttons at the bottom
         let by = (h - 78.0).max(ty + 8.0);
         let fb = egui::Rect::from_min_size(egui::pos2(x0, by), Vec2::new(205.0, 50.0));
         let finish = ui.scope_builder(egui::UiBuilder::new().max_rect(fb), |ui| pill_sized(ui, "FINISH SETUP", 13.0, ok && !running, 205.0)).inner.clicked();
         if finish && ok && !running {
             self.cfg.setup_done = true;
+            self.cfg.build_seen = settings::build_id();
             self.cfg.save();
+            self.fresh_build = false;
             self.setup = false;
             self.tab = Tab::Play;
             self.status = if missing.is_empty() { "All set. Press PLAY.".into() } else { "Set up. Some files are still missing: SETTINGS > Run setup gets them.".into() };
+            if self.warm_on_finish && self.cfg.warmed != settings::build_id() && !settings::RUNNING.load(std::sync::atomic::Ordering::Relaxed) {
+                let p = self.profiles[self.chosen].clone();
+                if !p.warm.is_empty() {
+                    self.run_script(&p.warm, &p.warm_args);
+                }
+            }
         }
         let gb = egui::Rect::from_min_size(egui::pos2(x0 + 217.0, by), Vec2::new(205.0, 50.0));
         let can_get = !missing.is_empty() && !running && sys.is_some();
@@ -1032,9 +1077,31 @@ impl App {
                 None => Path::new(EMULATOR).exists() || Path::new(FOX_EMULATOR).exists(),
             };
         let playing = settings::RUNNING.load(std::sync::atomic::Ordering::Relaxed);
-        let label = if playing { "RUNNING" } else if available { "PLAY" } else { "UNAVAILABLE" };
-        let size = if available && !playing { 14.0 } else { 13.0 };
-        let clicked = ui.scope_builder(egui::UiBuilder::new().max_rect(br), |ui| pill_sized(ui, label, size, available && !playing, 205.0)).inner.clicked();
+        let warming = playing && settings::WARMING.load(std::sync::atomic::Ordering::Relaxed);
+        let label = if warming {
+            match settings::WARM_PCT.load(std::sync::atomic::Ordering::Relaxed) {
+                p if p <= 100 => format!("WARMING PIPELINES {p}%"),
+                _ => "WARMING PIPELINES…".to_string(),
+            }
+        } else if playing {
+            "RUNNING".to_string()
+        } else if available {
+            "PLAY".to_string()
+        } else {
+            "UNAVAILABLE".to_string()
+        };
+        let size = if warming { 10.5 } else if available && !playing { 14.0 } else { 13.0 };
+        let clicked = ui.scope_builder(egui::UiBuilder::new().max_rect(br), |ui| pill_sized(ui, &label, size, available && !playing, 205.0)).inner.clicked();
+        if warming {
+            // how far, as a bar along the bottom of the button too
+            let pct = settings::WARM_PCT.load(std::sync::atomic::Ordering::Relaxed);
+            if pct <= 100 {
+                let face = br.shrink(5.0);
+                let bar = egui::Rect::from_min_max(egui::pos2(face.min.x, face.max.y - 4.0), egui::pos2(face.min.x + face.width() * pct as f32 / 100.0, face.max.y));
+                ui.painter().rect_filled(bar, CornerRadius::same(2), Color32::from_rgb(255, 92, 170));
+            }
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+        }
         ui.ctx().request_repaint_after(std::time::Duration::from_secs(2));
         if clicked && available && !playing {
             let p = self.profiles[self.chosen].clone();
@@ -1129,6 +1196,10 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        if settings::WARM_DONE.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            self.cfg.warmed = settings::build_id();
+            self.status = "Shaders and pipelines warmed. Press PLAY.".into();
+        }
         let full = ui.max_rect();
         let (w, h) = (full.width(), full.height());
         // the sidebar folds to a strip of icons (animated)

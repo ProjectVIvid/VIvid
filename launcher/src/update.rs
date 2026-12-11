@@ -130,33 +130,94 @@ fn upstream(root: &Path) -> Option<String> {
         .map(|r| format!("{r}/main"))
 }
 
-/// The newest release on GitHub: its tag and the zip's URL (through curl, part of Windows 10 and 11).
-fn latest() -> Option<(String, String)> {
-    let o = Command::new("curl.exe")
-        .args(["-s", "-L", "-H", "User-Agent: VIvid-launcher", &format!("https://api.github.com/repos/{REPO}/releases/latest")])
-        .creation_flags(NO_WINDOW)
-        .output()
-        .ok()?;
-    let j = String::from_utf8_lossy(&o.stdout);
-    let field = |key: &str, from: &str| -> Option<String> {
-        let at = from.find(&format!("\"{key}\""))?;
-        let rest = &from[at + key.len() + 2..];
-        let start = rest.find('"')? + 1;
-        let end = rest[start..].find('"')? + start;
-        Some(rest[start..end].to_string())
-    };
-    let tag = field("tag_name", &j)?;
-    let mut url = None;
-    let mut rest: &str = &j;
-    while let Some(at) = rest.find("\"browser_download_url\"") {
-        let u = field("browser_download_url", &rest[at..])?;
-        rest = &rest[at + 22..];
-        if u.ends_with(".zip") {
-            url = Some(u);
+/// The newest release: its tag, and its zip's URL, size and SHA-256.
+#[derive(Clone, Debug, PartialEq)]
+struct Release {
+    tag: String,
+    url: String,
+    size: u64,
+    /// GitHub's own digest of the asset, else the `.sha256` file published beside the zip (CI writes one)
+    sha256: Option<String>,
+}
+
+/// A string field's value: `"key": "value"`, the first one in `from`.
+fn str_field(key: &str, from: &str) -> Option<String> {
+    let at = from.find(&format!("\"{key}\""))?;
+    let rest = &from[at + key.len() + 2..];
+    let rest = rest.trim_start().strip_prefix(':')?.trim_start().strip_prefix('"')?;
+    Some(rest[..rest.find('"')?].to_string())
+}
+
+/// A number field's value: `"key": 123`, the first one in `from`.
+fn num_field(key: &str, from: &str) -> Option<u64> {
+    let at = from.find(&format!("\"{key}\""))?;
+    let rest = from[at + key.len() + 2..].trim_start().strip_prefix(':')?.trim_start();
+    rest[..rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len())].parse().ok()
+}
+
+/// 64 hex digits, lower case, from a digest ("sha256:...") or a checksum file ("<hex>  name").
+fn hex64(s: &str) -> Option<String> {
+    let s = s.trim().trim_start_matches("sha256:");
+    let h: String = s.chars().take_while(char::is_ascii_hexdigit).collect();
+    (h.len() == 64).then(|| h.to_ascii_lowercase())
+}
+
+/// The release from GitHub's answer: each asset's fields come before its `browser_download_url`, after
+/// the one before it.
+fn parse_release(j: &str) -> Option<(Release, Option<String>)> {
+    let tag = str_field("tag_name", j)?;
+    let mut zip: Option<Release> = None;
+    let mut sum_url = None;
+    let mut from = 0;
+    while let Some(at) = j[from..].find("\"browser_download_url\"") {
+        let at = from + at;
+        let seg = &j[from..at];
+        let url = str_field("browser_download_url", &j[at..])?;
+        if url.ends_with(".zip") && zip.is_none() {
+            let sha256 = str_field("digest", seg).and_then(|d| hex64(&d));
+            zip = Some(Release { tag: tag.clone(), url: url.clone(), size: num_field("size", seg).unwrap_or(0), sha256 });
+        } else if url.ends_with(".zip.sha256") {
+            sum_url = Some(url.clone());
+        }
+        from = at + 22;
+    }
+    Some((zip?, sum_url))
+}
+
+fn curl_text(url: &str) -> Option<String> {
+    let o = Command::new("curl.exe").args(["-s", "-L", "-f", "-H", "User-Agent: VIvid-launcher", url]).creation_flags(NO_WINDOW).output().ok()?;
+    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
+}
+
+/// The newest release on GitHub (through curl, part of Windows 10 and 11).
+fn latest() -> Option<Release> {
+    let j = curl_text(&format!("https://api.github.com/repos/{REPO}/releases/latest"))?;
+    let (mut r, sum_url) = parse_release(&j)?;
+    if r.sha256.is_none() {
+        r.sha256 = sum_url.and_then(|u| curl_text(&u)).and_then(|t| hex64(&t));
+    }
+    Some(r)
+}
+
+/// The SHA-256 of a file, lower-case hex.
+fn file_sha256(path: &Path) -> std::io::Result<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let mut f = std::fs::File::open(path)?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
             break;
         }
+        h.update(&buf[..n]);
     }
-    Some((tag, url?))
+    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn mb(b: u64) -> String {
+    format!("{:.0}", b as f64 / 1_048_576.0)
 }
 
 /// Looks for a newer version (no download). Source checkouts compare with the remote branch.
@@ -184,13 +245,14 @@ pub fn check(root: PathBuf, s: Shared, ctx: eframe::egui::Context) {
         }
         match latest() {
             None => set(&s, &ctx, |st| st.line = "Could not reach GitHub (offline?)".into()),
-            Some((tag, _)) if !newer(&tag, RELEASE) => set(&s, &ctx, |st| {
+            Some(r) if !newer(&r.tag, RELEASE) => set(&s, &ctx, |st| {
                 st.line = format!("Up to date ({RELEASE})");
                 st.newer = None;
             }),
-            Some((tag, _)) => set(&s, &ctx, |st| {
-                st.line = format!("You have {RELEASE}. {tag} is out: UPDATE downloads it and restarts the launcher");
-                st.newer = Some(tag);
+            Some(r) => set(&s, &ctx, |st| {
+                let size = if r.size > 0 { format!(" ({} MB)", mb(r.size)) } else { String::new() };
+                st.line = format!("You have {RELEASE}. {}{size} is out: UPDATE downloads it, checks it and restarts the launcher", r.tag);
+                st.newer = Some(r.tag);
             }),
         }
     });
@@ -262,22 +324,58 @@ pub fn start(root: PathBuf, s: Shared, ctx: eframe::egui::Context) {
             }
         } else {
             set(&s, &ctx, |st| st.line = "Asking GitHub for the newest release…".into());
-            let Some((tag, url)) = latest() else { return fail("Could not reach GitHub (offline?)".into()) };
-            set(&s, &ctx, |st| st.line = format!("Downloading {tag}… (the launcher restarts when it is done)"));
+            let Some(r) = latest() else { return fail("Could not reach GitHub (offline?)".into()) };
+            let tag = r.tag.clone();
+            let Some(want) = r.sha256.clone() else {
+                return fail(format!("{tag} has no checksum to check a download against, so it is not installed. Get it from github.com/{REPO}/releases"));
+            };
             let zip = std::env::temp_dir().join("vivid-update.zip");
-            let got = Command::new("curl.exe").args(["-s", "-L", "-o"]).arg(&zip).arg(&url).creation_flags(NO_WINDOW).status().is_ok_and(|s| s.success());
-            if !got || std::fs::metadata(&zip).map(|m| m.len()).unwrap_or(0) < 1_000_000 {
-                return fail(format!("The download of {tag} failed. Try again, or get it from github.com/{REPO}/releases"));
+            let _ = std::fs::remove_file(&zip);
+            let child = Command::new("curl.exe").args(["-s", "-L", "-f", "-o"]).arg(&zip).arg(&r.url).creation_flags(NO_WINDOW).spawn();
+            let Ok(mut child) = child else { return fail("Could not start the download (no curl.exe?)".into()) };
+            // the download's progress, from the file's size, until curl ends
+            let ok = loop {
+                if let Ok(Some(status)) = child.try_wait() {
+                    break status.success();
+                }
+                let got = std::fs::metadata(&zip).map_or(0, |m| m.len());
+                set(&s, &ctx, |st| {
+                    st.line = if r.size > 0 {
+                        format!("Downloading {tag}: {}% ({} of {} MB)", (got * 100 / r.size).min(100), mb(got), mb(r.size))
+                    } else {
+                        format!("Downloading {tag}: {} MB", mb(got))
+                    };
+                });
+                std::thread::sleep(std::time::Duration::from_millis(250));
+            };
+            let got = std::fs::metadata(&zip).map_or(0, |m| m.len());
+            if !ok || got == 0 || (r.size > 0 && got != r.size) {
+                let _ = std::fs::remove_file(&zip);
+                return fail(format!("The download of {tag} failed or was cut short. Nothing was changed: try again"));
             }
+            set(&s, &ctx, |st| st.line = format!("Checking the download of {tag} (SHA-256)…"));
+            match file_sha256(&zip) {
+                Ok(h) if h == want => {}
+                Ok(_) => {
+                    let _ = std::fs::remove_file(&zip);
+                    return fail(format!("The download of {tag} does not match its checksum, so it was thrown away and nothing was changed. Try again"));
+                }
+                Err(e) => return fail(format!("Could not read the download: {e}")),
+            }
+            set(&s, &ctx, |st| st.line = format!("{tag} downloaded and checked. Installing: the launcher closes and starts again"));
             // unpacked aside, then its folder copied over this one; files that are not in the zip
             // (nvidia-sdk, logs, the launcher's settings) stay
             let zip_s = zip.display().to_string().replace('\'', "''");
             let body = format!(
-                "$tmp = Join-Path $env:TEMP 'vivid-update'\n\
+                "Write-Host 'Checking the download once more...'\n\
+                 if ((Get-FileHash -Algorithm SHA256 -LiteralPath '{zip_s}').Hash.ToLower() -ne '{want}') {{ throw 'the download changed after it was checked' }}\n\
+                 $tmp = Join-Path $env:TEMP 'vivid-update'\n\
                  if (Test-Path $tmp) {{ Remove-Item $tmp -Recurse -Force }}\n\
+                 Write-Host 'Unpacking {tag}...'\n\
                  Expand-Archive -LiteralPath '{zip_s}' -DestinationPath $tmp -Force\n\
                  $src = (Get-ChildItem $tmp -Recurse -Filter VIvid.exe | Select-Object -First 1).DirectoryName\n\
                  if (-not $src) {{ throw 'no VIvid.exe in the zip' }}\n\
+                 Write-Host 'Copying the new files over this install (your settings, logs and saves stay)...'\n\
                  Copy-Item -Path (Join-Path $src '*') -Destination (Get-Location) -Recurse -Force\n\
                  Remove-Item $tmp -Recurse -Force; Remove-Item -LiteralPath '{zip_s}' -Force\n\
                  Write-Host 'Updated to {tag}.'"
@@ -293,6 +391,41 @@ pub fn start(root: PathBuf, s: Shared, ctx: eframe::egui::Context) {
 
 #[cfg(test)]
 mod tests {
+    /// GitHub's answer, pretty-printed as it comes: the zip's digest and size are found in its own asset,
+    /// not the asset before it, and the .sha256 file's URL is kept.
+    #[test]
+    fn the_release_zip_is_found_with_its_size_and_digest() {
+        let j = r#"{ "tag_name": "v0.3-vivid", "assets": [
+          { "name": "notes.txt", "size": 5, "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "browser_download_url": "https://x/notes.txt" },
+          { "name": "VIvid-v0.3-vivid.zip", "uploader": { "login": "a", "url": "https://u" }, "size": 285000000,
+            "digest": "sha256:ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+            "browser_download_url": "https://x/VIvid-v0.3-vivid.zip" },
+          { "name": "VIvid-v0.3-vivid.zip.sha256", "size": 90, "browser_download_url": "https://x/VIvid-v0.3-vivid.zip.sha256" } ] }"#;
+        let (r, sum) = super::parse_release(j).unwrap();
+        assert_eq!(r.tag, "v0.3-vivid");
+        assert_eq!(r.url, "https://x/VIvid-v0.3-vivid.zip");
+        assert_eq!(r.size, 285_000_000);
+        assert_eq!(r.sha256.as_deref(), Some("abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"));
+        assert_eq!(sum.as_deref(), Some("https://x/VIvid-v0.3-vivid.zip.sha256"));
+        // an older release without digests: none, so the .sha256 file is asked
+        let old = j.replace("\"digest\": \"sha256:ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef0123456789\",", "");
+        assert_eq!(super::parse_release(&old).unwrap().0.sha256, None);
+    }
+
+    #[test]
+    fn checksums_are_read_from_digests_and_files() {
+        let h = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+        assert_eq!(super::hex64(&format!("sha256:{h}")).as_deref(), Some(h));
+        assert_eq!(super::hex64(&format!("{}  VIvid.zip\r\n", h.to_uppercase())).as_deref(), Some(h));
+        assert_eq!(super::hex64("abc"), None);
+        // the hash of nothing
+        let empty = std::env::temp_dir().join("vivid-sha-test.bin");
+        std::fs::write(&empty, b"").unwrap();
+        assert_eq!(super::file_sha256(&empty).unwrap(), h);
+        let _ = std::fs::remove_file(empty);
+    }
+
     #[test]
     fn only_newer_releases_are_offered() {
         assert!(super::newer("v0.3-test", "v0.2-test"));

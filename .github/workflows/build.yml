@@ -66,12 +66,16 @@ jobs:
         run: |
           $tag = '${{ github.ref_name }}'
           $zip = (Get-ChildItem dist/*.zip).FullName
+          # the zip's SHA-256 beside it: the launcher's UPDATE checks the download against it (and against
+          # GitHub's own digest of the asset) before it unpacks anything
+          $sum = "$zip.sha256"
+          "{0}  {1}" -f (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower(), (Split-Path $zip -Leaf) | Set-Content -NoNewline -Encoding ascii $sum
           $notes = "docs/releases/$tag.md"
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag $zip --clobber
+            gh release upload $tag $zip $sum --clobber
           } elseif (Test-Path $notes) {
-            gh release create $tag $zip --title "VIvid $tag" --notes-file $notes
+            gh release create $tag $zip $sum --title "VIvid $tag" --notes-file $notes
           } else {
-            gh release create $tag $zip --title "VIvid $tag" --generate-notes
+            gh release create $tag $zip $sum --title "VIvid $tag" --generate-notes
           }
