@@ -2089,17 +2089,21 @@ fn alt_held() -> bool {
     *ON && unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x12) } < 0
 }
 
-/// The right stick from the mouse motion of [`STICK_DX`] since the last poll: as [`MouseLook`]
-/// shapes it, eased across polls so a poll without motion does not drop the stick.
-fn alt_stick(eased: &mut (f32, f32), dx: i32, dy: i32, config: &LookConfig) -> (f32, f32) {
-    let ease = |held: f32, wanted: f32| held * 0.6 + wanted * 0.4;
+/// Mouse counts for a full tilt of the Alt stick ([`alt_stick`]).
+const ALT_STICK_RANGE: f32 = 250.0;
+
+/// The right stick from the mouse motion of [`STICK_DX`] since the last poll: the mouse moves
+/// the stick and it stays where the mouse put it (as a thumb holds a stick) until Alt is let go.
+fn alt_stick(held: &mut (f32, f32), dx: i32, dy: i32, config: &LookConfig) -> (f32, f32) {
     let up = if config.invert_y { 1.0 } else { -1.0 };
-    eased.0 = ease(eased.0, dx as f32 * config.sens);
-    eased.1 = ease(eased.1, dy as f32 * config.sens * up);
-    let shape = |v: f32| {
-        if v.abs() < 0.01 { 0.0 } else { v.signum() * (config.floor + (1.0 - config.floor) * v.abs().min(1.0)) }
-    };
-    (shape(eased.0), shape(eased.1))
+    held.0 += dx as f32 / ALT_STICK_RANGE;
+    held.1 += dy as f32 * up / ALT_STICK_RANGE;
+    let len = (held.0 * held.0 + held.1 * held.1).sqrt();
+    if len > 1.0 {
+        held.0 /= len;
+        held.1 /= len;
+    }
+    *held
 }
 
 static ALT_EASED: Mutex<(f32, f32)> = Mutex::new((0.0, 0.0));
@@ -3971,11 +3975,11 @@ mod host {
                     // Alt held: the mouse moves the right stick (the camera gets none of it).
                     let (dx, dy) = (super::STICK_DX.swap(0, Ordering::AcqRel), super::STICK_DY.swap(0, Ordering::AcqRel));
                     let (right_x, right_y) = {
-                        let mut eased = super::lock(&super::ALT_EASED);
+                        let mut held = super::lock(&super::ALT_EASED);
                         if super::alt_held() && !wheel_active {
-                            super::alt_stick(&mut eased, dx, dy, &super::LOOK)
+                            super::alt_stick(&mut held, dx, dy, &super::LOOK)
                         } else {
-                            *eased = (0.0, 0.0);
+                            *held = (0.0, 0.0);
                             (wheel.right_x, wheel.right_y)
                         }
                     };
@@ -4703,20 +4707,21 @@ mod tests {
         }
     }
 
-    /// Alt + mouse: the right stick moves with the mouse (up is up), holds while the mouse
-    /// keeps moving between polls, and goes back to the middle once it stops.
+    /// Alt + mouse: the right stick moves with the mouse (up is up), stays where the mouse left
+    /// it, and never tilts past full.
     #[test]
     fn alt_mouse_moves_the_right_stick() {
         let config = LookConfig { on: true, sens: 0.06, floor: 0.25, invert_y: false };
-        let mut eased = (0.0, 0.0);
-        let (x, y) = alt_stick(&mut eased, 20, -20, &config);
-        assert!(x > 0.25 && y > 0.25, "right and up: {x} {y}");
-        let (x, _) = alt_stick(&mut eased, 0, 0, &config);
-        assert!(x > 0.0, "one poll without motion keeps it: {x}");
+        let mut held = (0.0, 0.0);
+        let (x, y) = alt_stick(&mut held, -100, -50, &config);
+        assert!(x < -0.3 && y > 0.1, "left and up: {x} {y}");
         for _ in 0..20 {
-            alt_stick(&mut eased, 0, 0, &config);
+            assert_eq!(alt_stick(&mut held, 0, 0, &config), (x, y), "held without motion");
         }
-        assert_eq!(alt_stick(&mut eased, 0, 0, &config), (0.0, 0.0));
+        let (x, y) = alt_stick(&mut held, -5000, 0, &config);
+        assert!((x * x + y * y - 1.0).abs() < 1e-4 && x < -0.9, "full left: {x} {y}");
+        let (x, _) = alt_stick(&mut held, 250, 0, &config);
+        assert!(x > -0.1 && x < 0.1, "back to the middle: {x}");
     }
 
     #[test]
